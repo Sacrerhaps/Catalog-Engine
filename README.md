@@ -7,9 +7,9 @@ Catalog Engine is a .NET 10 library plus a small CLI. It has no UI of its own: t
 is the UI, and the engine gives it everything it needs (a reviewable change set with stable ids, a journal, and
 a rollback that refuses to clobber later edits).
 
-> Status: v0.1. The core (model, normalization, diff, apply, journal, rollback, JSON file target, CLI) is done.
-> The Excel, CSV and PDF readers are being implemented; `read` and `inspect-pdf` currently report
-> "not implemented" (exit code 3).
+> Status: v0.1. The core (model, normalization, diff, apply, journal, rollback, JSON file target, CLI) and the PDF
+> reader (with `inspect-pdf`) are done. The Excel and CSV readers are being implemented; `read` on those files
+> currently reports "not implemented" (exit code 3).
 
 ## Why
 
@@ -107,11 +107,13 @@ catalog-engine journal --target demo/shop
 catalog-engine rollback <journal-id> --target demo/shop --actor alice
 ```
 
-Once the readers land, step 0 is reading the supplier file:
+Step 0 is reading the supplier file into a snapshot (the PDF walkthrough is in
+[Reading PDF price lists](#reading-pdf-price-lists)):
 
 ```bash
-catalog-engine read samples/northwind-2026.csv --profile samples/profiles/northwind-csv.json -o demo/2026.json
-catalog-engine inspect-pdf price-list.pdf --pages 5-7   # positioned lines, to help write a PDF profile
+catalog-engine inspect-pdf samples/northwind-pricelist.pdf --pages 1   # positioned lines, to help write a PDF profile
+catalog-engine read samples/northwind-pricelist.pdf --profile samples/profiles/northwind-pdf.json -o demo/2026-pdf.json
+catalog-engine read samples/northwind-2026.csv --profile samples/profiles/northwind-csv.json -o demo/2026.json  # once the CSV reader lands
 ```
 
 Exit codes: `0` success, `1` usage error, `2` refused or failed (conflicts, read errors), `3` not implemented yet.
@@ -204,23 +206,142 @@ Field paths are shared by profiles, changes and the journal: `code`, `series`, `
 
 The reader rebuilds visual lines from positioned words (grouped by baseline within `lineMergeTolerance`, ordered
 by x), so patterns are written against what the page looks like, not against the PDF's internal text order.
-Each line is then classified: ignored, section header, block header, item row, or other.
+Each line is then classified, in this order: ignored, section header, block header, item row, or other text.
+See [Reading PDF price lists](#reading-pdf-price-lists) for the workflow.
 
 | Property | Type | Default | Description |
 |---|---|---|---|
 | `pages` | page list | all | e.g. `"5-7,9"` or `"12-"`. |
 | `lineMergeTolerance` | points | `2.0` | Baseline distance within which words form one line. |
 | `columnGap` | points | – | Wider gaps become `\t` in the rebuilt line, so patterns can split on columns. |
+| `regions` | [{ minX, maxX }] | `[]` | Vertical bands read one after another, for pages with price tables side by side. Words outside every band are not read; bands must not overlap. |
 | `row.pattern` | regex | required | Over the whole line. Named groups `code` (required), `name` (alias `desc`), `type`, `series`. |
 | `row.prices` | { group: point } | required | Price groups. A line without at least one parsed price is not an item, so captions that repeat a code are ignored. |
 | `row.attributes` | { group: attribute } | `{}` | Extra captured groups. |
-| `columns` | [{ name, minX, maxX }] | `[]` | Optional anchors: the words of a matched row whose centre falls in the range replace the group with the same name. |
+| `columns` | [{ name, minX, maxX }] | `[]` | Optional anchors: the words of a matched row whose centre falls in `[minX, maxX)` replace the group with the same name (an empty range clears it). |
 | `section` | header rule | – | e.g. series headings; `field` defaults to `series`. |
 | `block` | header rule | – | e.g. a material line; `field` is required (`"attr:Material"`). Reset by each section. |
 | `ignore` | regex[] | `[]` | Footers, URLs, page numbers. |
 
 A header rule is `{ "pattern": "...", "field": "...", "minFontSize": 14, "maxFontSize": 30 }`; its text (group
 `value`, or the whole match) is carried into the following rows until the next header of the same rule.
+
+## Reading PDF price lists
+
+A typeset price list is a picture of a table, not a table. The PDF stores positioned glyphs in whatever order the
+producer drew them (often all codes first, then all prices), photo captions repeat product codes, series names
+appear once above many rows, and the same layout spans hundreds of pages with images. The PDF reader handles this
+in three steps:
+
+```mermaid
+flowchart LR
+    P[PDF page] -->|PdfPig words<br/>x, baseline, font size| L[Lines<br/>grouped by baseline,<br/>ordered by x]
+    L --> C{Classify}
+    C -->|ignore| X[dropped]
+    C -->|section / block| H[header text carried<br/>into following rows]
+    C -->|row + at least one price| I[CatalogItem<br/>with page, line, raw text]
+    C -->|row without price| N[not an item<br/>info: no-prices]
+    H -.-> I
+```
+
+1. **Rebuild lines.** Words whose baselines lie within `lineMergeTolerance` (2pt by default) of a line's mean
+   baseline join it; the line's text is its words left to right. Each word keeps its x range, so column anchors
+   and regions can select words by position. A word printed twice at the same spot (fake bold) is kept once.
+2. **Classify each line**, in this order: `ignore` patterns, the `section` rule, the `block` rule, the row pattern.
+   Header rules can require a font size, so a 9pt mention of "ARIA SERIES" in body text does not start a series.
+3. **Build items.** Section text, then block text, fill their fields in the following rows, across page breaks,
+   until the next header (a section also clears the block). Values captured by the row itself win over carried
+   headers, which win over `defaults`. A matched line needs at least one parsed price to become an item; photo
+   captions and "price on request" rows are reported as `no-prices` (info) and skipped.
+
+Pages are parsed one at a time and nothing of a page is kept once its lines are read. On a 300-page, 109 MB
+image-heavy test file, live memory stayed flat at the size of the file itself (which `SourceDocument` holds once to
+hash it) plus under 10 MB, and the 7,500 rows were read in about a second.
+
+### Writing a profile
+
+The sample `samples/northwind-pricelist.pdf` is a fabricated two-page price list with photo captions, three
+series, upholstery blocks, three price grades, Turkish-style thousands separators ("22.001") and a section that
+runs across the page break. Its profile is [`samples/profiles/northwind-pdf.json`](samples/profiles/northwind-pdf.json),
+and `dotnet run --project samples/generator` rebuilds the PDF.
+
+**1. Look at the rebuilt lines.** `inspect-pdf` prints every line with its page line number (`r.7` is what ends up in
+`source.row`), baseline `y`, largest font size, text, and each word's x range:
+
+```text
+$ catalog-engine inspect-pdf samples/northwind-pricelist.pdf --pages 1
+r.4   y= 610.00  size=16.0  ARIA SERIES
+      x: 40.00-79.10 ARIA | 83.55-142.24 SERIES
+r.7   y= 556.00  size= 9.0  NW 01 Aria task chair 22.001 23.500 25.250
+      x: 40.00-54.99 NW | 57.50-67.50 01 | 95.00-111.00 Aria | ... | 352.48-380.00 22.001 | 422.48-450.00 23.500 | 492.48-520.00 25.250
+```
+
+Coordinates are PDF points from the bottom-left corner (an A4 page is 595 x 842). `--tolerance 3` tries a looser
+line merge.
+
+**2. Write the rules** against those lines: a row pattern with a `code` group and price groups, header rules for
+series and material lines (with `minFontSize` where body text could look the same), `ignore` for footers.
+
+**3. Check what the profile makes of every line** by passing it to `inspect-pdf`. It uses the profile's pages,
+tolerance, column gap and regions, labels each line and shows the exact fields the reader would store:
+
+```text
+$ catalog-engine inspect-pdf samples/northwind-pricelist.pdf --profile samples/profiles/northwind-pdf.json
+r.4   y= 610.00  size=16.0  section   ARIA SERIES
+      -> series: ARIA
+r.7   y= 556.00  size= 9.0  item      NW 01 Aria task chair 22.001 23.500 25.250
+      -> attr:Brand: Northwind Seating | attr:Material: Fabric | code: NW 01 | name: Aria task chair | price:A: 22001 | price:B: 23500 | price:C: 25250 | series: ARIA
+r.12  y= 603.00  size= 9.0  no-price  NW 23 Cove lounge chair, price on request - - -
+...
+Lines by label: text 10, ignored 2, section 3, block 4, item 12, no-price 1, skipped 1
+```
+
+Labels are `text`, `ignored`, `section`, `block`, `item`, `no-price`, `skipped` (a `skip` rule matched the code)
+and `rejected` (an error, printed under the line with `!!`). The inspection and the reader share one code path, so
+what is shown is what `read` produces.
+
+**4. Read**: `catalog-engine read samples/northwind-pricelist.pdf --profile samples/profiles/northwind-pdf.json -o demo/2026-pdf.json`.
+
+### When the layout fights back
+
+- **Columns that a regex cannot split.** An empty price cell makes a lazy pattern shift the next number into the
+  wrong column. Add `columns` anchors: within a matched row, the words whose centre lies in an anchor's x range
+  replace the group of the same name. A row can even take every field from anchors and use the pattern only to
+  recognise rows (`"pattern": "^NW \\d{2}\\b"`). `columnGap` is the lighter alternative: wide gaps become `\t`, so the
+  pattern can split on tabs.
+- **Two price tables side by side.** One visual line then holds a row of each table, and a lazy pattern will
+  swallow the right-hand row into the left-hand description. Declare `regions`, for example
+  `[{ "minX": 0, "maxX": 297.5 }, { "minX": 297.5, "maxX": 595 }]`: the left band is read top to bottom, then the
+  right band, each with its own headers.
+- **Captions and repeated codes.** Make price groups specific (`[\d.]+,\d{2}` rather than `\S+`) so a caption
+  such as "NW 01 NW 02" cannot pass a code off as a price. A code that appears twice with prices is reported as
+  `duplicate-key`, never merged.
+
+### What the PDF reader reports
+
+| Problem | Severity | When |
+|---|---|---|
+| `no-prices` | info | A line matched `row.pattern` but has no price (captions, "on request"); not an item. |
+| `skipped` | info | A row whose raw code matches a `skip` pattern; its prices are not even parsed. |
+| `invalid-price` | error | A price group holds text that is not a valid amount (e.g. `1,3900.00`), or two groups give one price point different amounts. The row is left out. |
+| `currency-mismatch` | error | A price carries a currency marker (`$`, `TL`, `EUR`...) other than the profile's. The row is left out. |
+| `missing-code` | error | A priced row has no code (usually an anchor in the wrong place). |
+| `layout-mismatch` | error | No item rows at all, or `pages` selects no page. An empty snapshot would otherwise diff as "everything removed". |
+| `layout-mismatch` | warning | `pages` reaches beyond the last page; the existing pages are read. |
+| `duplicate-key` | error | The same key on two rows (from the shared snapshot builder). |
+
+A file that is not a readable PDF, an invalid profile and a pattern that runs into the one-second regex timeout
+are exceptions (`read` exits with 2) rather than problems.
+
+### Limitations
+
+- Text must be in the PDF: scanned price lists need OCR first.
+- Only horizontal text is read; rotated words (stamps, vertical labels) are dropped.
+- Header text is carried only from pages that are read: with `"pages": "5-7"`, a series heading on page 4 is not
+  known on page 5.
+- The PDF is held in memory once (for its SHA-256); pages are parsed one at a time.
+- Tests embed a generated TrueType font to cover Turkish letters and "₺", because PdfPig's standard 14 fonts cannot
+  encode them. The bundled sample uses Helvetica and is therefore ASCII only.
 
 ## Design decisions
 

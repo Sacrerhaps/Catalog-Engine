@@ -1,0 +1,29 @@
+{
+  // Fabricated supplier: the typeset price list in samples/northwind-pricelist.pdf
+  // (regenerate it with: dotnet run --project samples/generator).
+  "kind": "pdf",
+  "version": 1,
+  "name": "northwind-seating-pdf",
+  "description": "Northwind Seating price list 2026, three upholstery grades, prices in Turkish lira.",
+  "currency": "TRY",
+  "decimalStyle": "decimalComma",   // "22.001" is twenty-two thousand and one, "8.990,50" has decimals
+
+  "pages": "1-2",
+  "lineMergeTolerance": 2.0,
+
+  // Series headings are 16pt; the same words in body text must not start a new series.
+  "section": { "pattern": "^(?<value>[A-Z]+) SERIES$", "minFontSize": 14 },
+  "block": { "pattern": "^(?<value>Fabric|Leather|Mesh) upholstery$", "field": "attr:Material" },
+
+  // Code, description, then three grade columns; an empty grade is printed as "-". A line needs at least one
+  // price to be an item: photo captions ("NW 01 Aria") and "price on request" rows are not.
+  "row": {
+    "pattern": "^(?<code>NW \\d{2}) (?<desc>.+?) (?<a>[\\d.]+(?:,\\d{2})?|-) (?<b>[\\d.]+(?:,\\d{2})?|-) (?<c>[\\d.]+(?:,\\d{2})?|-)$",
+    "prices": { "a": "A", "b": "B", "c": "C" }
+  },
+
+  "ignore": [ "^www\\.northwind\\.example" ],
+  "skip": [ "^NW 99$" ],
+  "transforms": { "*": [ "trim", "collapse-spaces" ] },
+  "defaults": { "attr:Brand": "Northwind Seating" }
+}

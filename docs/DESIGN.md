@@ -139,9 +139,63 @@ rejected (a typo must not silently change which rows are read), regular expressi
 run with a timeout. Text transforms are a closed list rather than an expression language; anything more complex
 belongs in a reader, with tests.
 
+## Reading PDFs
+
+**Positions, not text order.** A PDF content stream is a list of drawing operations, and producers draw tables in
+whatever order suits them: column by column, block by block, captions last. Extracted text in stream order is
+therefore not a sequence of rows. The reader takes PdfPig's words with their coordinates and rebuilds visual lines:
+words join a line when their baseline is within `lineMergeTolerance` of the line's *mean* baseline, then sort by x.
+Comparing with the mean rather than the previous word matters: with neighbour-to-neighbour comparison, a slowly
+drifting run of baselines would chain several rows into one. Words printed twice at the same spot (fake bold) are
+kept once, or a heading would read "ARIA ARIA".
+
+The geometry (`PdfLineBuilder`) is pure and independent of PdfPig, so it is tested with hand-made words, and
+`PdfLayoutDocument` is the only class that touches the PDF library.
+
+**One fixed classification order** (ignore, section, block, row) keeps profiles predictable: a line is never two
+things, and an author can tell from the profile alone what wins.
+
+**Headers are state, rows are values.** Section and block text is carried forward across page breaks, because real
+sections run over several pages without repeating their heading. A section clears the block below it. When the
+same field is filled from several places, the most specific wins: the row's own group, then the block, then the
+section, then the profile's `defaults`.
+
+**A row needs a price.** Captions under product photos repeat codes, and so do cross-references in notes. If any
+line matching the code pattern became an item, captions would create duplicate keys or price-less products. A
+matched line without a parsed price is reported as `no-prices` at *info* level: it is expected in a catalogue,
+but still visible to whoever wonders why a code is missing.
+
+**Positions beat patterns.** Regular expressions cannot tell which column an empty cell belongs to: a lazy pattern
+moves the next number into it, and the result looks plausible. Column anchors assign words by their horizontal
+centre and replace the regex group of the same name, including clearing it when the cell is empty. The pattern then
+only has to recognise a row. Pages with two tables side by side are handled the same way one level up: `regions`
+read each band separately, so each table keeps its own headers. Splitting one line into several matches was
+rejected because headers would still mix between the tables.
+
+**Partial rows are not published.** A row with an unreadable price, a currency marker that contradicts the profile,
+or a price point read twice with different amounts produces an error and no item. Keeping the row with fewer
+prices would turn a reading problem into a "price removed" change. A read that yields no items at all is an error
+too: an empty snapshot would diff as "every product removed", and removals carry no review flag.
+
+**What the author sees is what the reader does.** `inspect-pdf --profile` and the reader run the same
+`PdfLineInterpreter`, so the labels and fields in the inspection are exactly what `read` stores.
+
+**Streaming.** Pages are parsed one at a time through `PdfLayoutDocument.ReadPage`; nothing of a page outlives the
+call. The file's bytes are held once by `SourceDocument`, which hashes them for provenance. Parsing errors inside a
+page are reported with the page number, and malformed files become a `CatalogEngineException` instead of whatever
+the parser threw.
+
+**Testing without fonts in the repository.** PdfPig's standard 14 fonts cannot encode Ş, Ğ, İ, ı or ₺, and
+committing a real font would bring a third-party license into the repository. The tests generate a minimal
+TrueType font in memory (every glyph a box) and embed it with PdfPig's document builder; PdfPig writes a ToUnicode
+map, so extraction returns exactly the Unicode that was written. The sample PDF is produced by a small generator
+whose layout code is compiled into the tests; since PdfPig stamps a random document id, the test compares the
+rebuilt lines of the committed file with freshly generated ones instead of bytes.
+
 ## Out of scope for v1
 
 - Fuzzy matching of renamed codes. A renamed product shows up as one removal and one addition, both reviewable.
 - Currency conversion. A currency change is reported as a field change; deltas are computed per stored value.
 - Multi-file snapshots and merging several price lists into one target catalog.
+- OCR. Scanned PDFs without a text layer have to be converted before they can be read.
 - Any UI. The change set and journal are designed to be rendered by the consuming application's admin panel.

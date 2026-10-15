@@ -26,6 +26,14 @@ public sealed record PdfProfile : CatalogProfile
     /// </summary>
     public double? ColumnGap { get; init; }
 
+    /// <summary>
+    /// Optional vertical bands of the page, read one after another (the whole left band top to bottom, then the
+    /// next). For pages that print two or more independent price tables side by side, where one visual line would
+    /// otherwise mix rows of different tables. Each word goes to the band containing its horizontal centre; words
+    /// outside every band are not read.
+    /// </summary>
+    public IReadOnlyList<PdfRegion> Regions { get; init; } = [];
+
     public required PdfRowRule Row { get; init; }
 
     /// <summary>
@@ -67,6 +75,8 @@ public sealed record PdfProfile : CatalogProfile
             errors.Add("columnGap must be greater than zero.");
         }
 
+        ValidateRegions(errors);
+
         var anchorNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var anchor in Columns)
         {
@@ -93,6 +103,24 @@ public sealed record PdfProfile : CatalogProfile
         ValidateHeader(Section, "section", requireField: false, errors);
         ValidateHeader(Block, "block", requireField: true, errors);
         ProfileRegex.Validate(Ignore, "ignore", errors);
+    }
+
+    private void ValidateRegions(List<string> errors)
+    {
+        foreach (var region in Regions.Where(r => r.MinX >= r.MaxX))
+        {
+            errors.Add(FormattableString.Invariant($"regions: each region needs minX < maxX ({region.MinX}..{region.MaxX})."));
+        }
+
+        // Overlapping bands would make a word's band depend on list order, which nobody reading the profile expects.
+        var ordered = Regions.Where(r => r.MinX < r.MaxX).OrderBy(r => r.MinX).ToList();
+        for (var i = 1; i < ordered.Count; i++)
+        {
+            if (ordered[i].MinX < ordered[i - 1].MaxX)
+            {
+                errors.Add(FormattableString.Invariant($"regions: {ordered[i - 1].MinX}..{ordered[i - 1].MaxX} and {ordered[i].MinX}..{ordered[i].MaxX} overlap."));
+            }
+        }
     }
 
     private void ValidateRow(List<string> errors, HashSet<string> anchorNames)
@@ -184,6 +212,16 @@ public sealed record ColumnAnchor
 {
     public required string Name { get; init; }
 
+    public required double MinX { get; init; }
+
+    public required double MaxX { get; init; }
+
+    public bool Contains(double x) => x >= MinX && x < MaxX;
+}
+
+/// <summary>A vertical band of the page read as a unit, in PDF points from the left edge.</summary>
+public sealed record PdfRegion
+{
     public required double MinX { get; init; }
 
     public required double MaxX { get; init; }
