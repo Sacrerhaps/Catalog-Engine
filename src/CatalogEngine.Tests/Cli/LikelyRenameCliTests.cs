@@ -31,6 +31,7 @@ public sealed class LikelyRenameCliTests : IDisposable
         Assert.Contains("Applied 1 change(s)", applied.Out, StringComparison.Ordinal);
         Assert.Contains($"Held for review (LikelyRename): {renames.Single(r => r.Kind == ChangeKind.Added).Id}", applied.Out, StringComparison.Ordinal);
         Assert.Contains($"Held for review (Removed, LikelyRename): {renames.Single(r => r.Kind == ChangeKind.Removed).Id}", applied.Out, StringComparison.Ordinal);
+        Assert.Contains($"--only {string.Join(',', renames.Select(r => r.Id))}", applied.Out, StringComparison.Ordinal);
         var items = new JsonFileTarget(targetDir).GetSnapshot().ToDictionary();
         Assert.Equal(310m, items["NW01"].Prices["List"]);
         Assert.False(items.ContainsKey("NW 01"));

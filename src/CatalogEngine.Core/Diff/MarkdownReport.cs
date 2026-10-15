@@ -60,16 +60,19 @@ public static class MarkdownReport
             md.AppendLine();
         }
 
+        // A note column appears only in tables that have a note (a likely rename, a currency change), so ordinary
+        // reports stay narrow.
         var added = changeSet.Added.Where(c => !c.IsBlocked).ToList();
         if (added.Count > 0)
         {
+            var notes = added.Any(c => c.Note is not null);
             md.AppendLine("## Added").AppendLine();
-            md.AppendLine("| Id | Key | Name | Prices | Flags | Source |");
-            md.AppendLine("|---|---|---|---|---|---|");
+            md.AppendLine("| Id | Key | Name | Prices | Flags | Source |" + (notes ? " Note |" : string.Empty));
+            md.AppendLine("|---|---|---|---|---|---|" + (notes ? "---|" : string.Empty));
             foreach (var change in added)
             {
                 var item = change.Item!;
-                md.AppendLine(Invariant, $"| `{change.Id}` | {Cell(item.Key)} | {Cell(item.Name)} | {Cell(Prices(item))} | {Flags(change)} | {Cell(item.Source.ToString())} |");
+                md.AppendLine(Invariant, $"| `{change.Id}` | {Cell(item.Key)} | {Cell(item.Name)} | {Cell(Prices(item))} | {Flags(change)} | {Cell(item.Source.ToString())} |{Note(change, notes)}");
             }
 
             md.AppendLine();
@@ -78,27 +81,29 @@ public static class MarkdownReport
         var removed = changeSet.Removed.Where(c => !c.IsBlocked).ToList();
         if (removed.Count > 0)
         {
+            var notes = removed.Any(c => c.Note is not null);
             md.AppendLine("## Removed").AppendLine();
-            md.AppendLine("| Id | Key | Name | Prices |");
-            md.AppendLine("|---|---|---|---|");
+            md.AppendLine("| Id | Key | Name | Prices | Flags |" + (notes ? " Note |" : string.Empty));
+            md.AppendLine("|---|---|---|---|---|" + (notes ? "---|" : string.Empty));
             foreach (var change in removed)
             {
                 var item = change.Item!;
-                md.AppendLine(Invariant, $"| `{change.Id}` | {Cell(item.Key)} | {Cell(item.Name)} | {Cell(Prices(item))} |");
+                md.AppendLine(Invariant, $"| `{change.Id}` | {Cell(item.Key)} | {Cell(item.Name)} | {Cell(Prices(item))} | {Flags(change)} |{Note(change, notes)}");
             }
 
             md.AppendLine();
         }
 
-        var changed = changeSet.Changed.Where(c => !c.IsBlocked).GroupBy(c => c.Key, StringComparer.Ordinal).ToList();
+        var changed = changeSet.Changed.Where(c => !c.IsBlocked).GroupBy(c => c.Key, StringComparer.Ordinal).SelectMany(g => g).ToList();
         if (changed.Count > 0)
         {
+            var notes = changed.Any(c => c.Note is not null);
             md.AppendLine("## Changed").AppendLine();
-            md.AppendLine("| Id | Key | Field | Old | New | Δ | Δ% | Flags |");
-            md.AppendLine("|---|---|---|---|---|---:|---:|---|");
-            foreach (var change in changed.SelectMany(g => g))
+            md.AppendLine("| Id | Key | Field | Old | New | Δ | Δ% | Flags |" + (notes ? " Note |" : string.Empty));
+            md.AppendLine("|---|---|---|---|---|---:|---:|---|" + (notes ? "---|" : string.Empty));
+            foreach (var change in changed)
             {
-                md.AppendLine(Invariant, $"| `{change.Id}` | {Cell(change.Key)} | {Cell(change.Field)} | {Cell(change.Old)} | {Cell(change.New)} | {Signed(change.Delta)} | {Percent(change.DeltaPercent)} | {Flags(change)} |");
+                md.AppendLine(Invariant, $"| `{change.Id}` | {Cell(change.Key)} | {Cell(change.Field)} | {Cell(change.Old)} | {Cell(change.New)} | {Signed(change.Delta)} | {Percent(change.DeltaPercent)} | {Flags(change)} |{Note(change, notes)}");
             }
 
             md.AppendLine();
@@ -106,6 +111,8 @@ public static class MarkdownReport
 
         return md.ToString();
     }
+
+    private static string Note(Change change, bool column) => column ? $" {Cell(change.Note)} |" : string.Empty;
 
     private static string Describe(SnapshotInfo info)
     {

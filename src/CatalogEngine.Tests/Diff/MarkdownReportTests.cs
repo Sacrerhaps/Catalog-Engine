@@ -30,6 +30,37 @@ public class MarkdownReportTests
     }
 
     [Fact]
+    public void Removals_show_their_flags_and_notes_tell_a_rename_and_a_currency_change()
+    {
+        var old = Catalog.Snapshot(Catalog.Item("NW01", 310m), Catalog.Item("NW 20", 210m), Catalog.Item("NW 30", 22001m, currency: "TRY"));
+        var @new = Catalog.Snapshot(Catalog.Item("NW-01", 310m), Catalog.Item("NW 30", 650m, currency: "USD"));
+        var changes = CatalogDiffer.Compare(old, @new).Changes.ToDictionary(c => (c.Key, c.Field));
+
+        var report = MarkdownReport.Render(CatalogDiffer.Compare(old, @new));
+
+        string Row(string key, string field) =>
+            report.Split(Environment.NewLine).Single(l => l.StartsWith($"| `{changes[(key, field)].Id}` |", StringComparison.Ordinal));
+
+        Assert.Contains("| Id | Key | Name | Prices | Flags | Note |", report, StringComparison.Ordinal);
+        Assert.EndsWith("| **Removed, LikelyRename** | Differs from the added 'NW-01' only in separators: probably the same product with a reformatted code. Review both changes together; applying only one leaves a duplicate or deletes the product. |", Row("NW01", ItemField.Item), StringComparison.Ordinal);
+        Assert.EndsWith("| **Removed** | – |", Row("NW 20", ItemField.Item), StringComparison.Ordinal);
+        Assert.Contains("| **LikelyRename** | ", Row("NW 01", ItemField.Item), StringComparison.Ordinal);
+        Assert.Contains("Differs from the removed 'NW01'", Row("NW 01", ItemField.Item), StringComparison.Ordinal);
+        Assert.Contains("| **CurrencyChanged** | Prices are not converted", Row("NW 30", ItemField.Currency), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Tables_without_notes_have_no_note_column()
+    {
+        var report = MarkdownReport.Render(CatalogDiffer.Compare(
+            Catalog.Snapshot(Catalog.Item("NW 01", 310m)),
+            Catalog.Snapshot(Catalog.Item("NW 01", 400m), Catalog.Item("NW 40", 640m))));
+
+        Assert.Contains("| Id | Key | Name | Prices | Flags | Source |" + Environment.NewLine, report, StringComparison.Ordinal);
+        Assert.Contains("| Id | Key | Field | Old | New | Δ | Δ% | Flags |" + Environment.NewLine, report, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Empty_change_sets_say_so()
     {
         var snapshot = Catalog.Snapshot(Catalog.Item("NW 01", 1m));
