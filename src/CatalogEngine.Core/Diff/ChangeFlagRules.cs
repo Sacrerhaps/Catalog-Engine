@@ -46,13 +46,11 @@ internal static class ChangeFlagRules
             flags |= ChangeFlags.SuspiciousZero;
         }
 
-        if (!currencyChanged && oldPrice is { } previous && previous != 0)
+        // A move too large to express as a percentage is above any threshold.
+        if (!currencyChanged && oldPrice is { } previous && previous != 0
+            && (Change.PercentChange(previous, newPrice.Value) is not { } percent || Math.Abs(percent) > threshold))
         {
-            var percent = Math.Abs((newPrice.Value - previous) / previous * 100m);
-            if (percent > threshold)
-            {
-                flags |= ChangeFlags.PriceJump;
-            }
+            flags |= ChangeFlags.PriceJump;
         }
 
         return flags;

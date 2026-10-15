@@ -102,9 +102,30 @@ public sealed record Change
 
     /// <summary>Relative price change in percent, rounded to two decimals; null when the old price is zero or the currency changes.</summary>
     public decimal? DeltaPercent =>
-        TryGetPrices(out var oldPrice, out var newPrice) && oldPrice != 0
-            ? Math.Round((newPrice - oldPrice) / oldPrice * 100m, 2, MidpointRounding.AwayFromZero)
+        TryGetPrices(out var oldPrice, out var newPrice) && PercentChange(oldPrice, newPrice) is { } percent
+            ? Math.Round(percent, 2, MidpointRounding.AwayFromZero)
             : null;
+
+    /// <summary>
+    /// (new - old) / old in percent; null when the old price is zero or the result does not fit in a decimal
+    /// (0.0001 to 1e25).
+    /// </summary>
+    internal static decimal? PercentChange(decimal oldPrice, decimal newPrice)
+    {
+        if (oldPrice == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return (newPrice - oldPrice) / oldPrice * 100m;
+        }
+        catch (OverflowException)
+        {
+            return null;
+        }
+    }
 
     [JsonIgnore]
     public bool IsBlocked => Flags.HasFlag(ChangeFlags.KeyCollision);

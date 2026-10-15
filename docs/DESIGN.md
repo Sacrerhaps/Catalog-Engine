@@ -159,7 +159,9 @@ the original entry), an entry cannot be rolled back twice while that rollback is
 rollback re-applies the import and puts the original entry back in effect (`JournalHistory` works out which entries
 are currently undone). Every entry also records the catalog's source file list before and after the operation;
 targets apply the difference, so a rollback removes the source files its import added, and a file another writer
-added in the meantime is kept.
+added in the meantime is kept. A change set applied in steps (the unflagged changes first, a held one later) adds
+its file with the first step only, so a rollback judges the file by use: it stays while another apply from it is in
+effect and goes with the last one; files the catalog started with are never removed.
 
 ## The JSON file target
 
