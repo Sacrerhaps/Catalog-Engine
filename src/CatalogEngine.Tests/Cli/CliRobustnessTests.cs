@@ -25,6 +25,27 @@ public sealed class CliRobustnessTests : IDisposable
         return path;
     }
 
+    [Theory]
+    [InlineData("rollback", "", "--target", "TARGET")]
+    [InlineData("rollback", " ", "--target", "TARGET")]
+    [InlineData("init", "")]
+    [InlineData("journal", "--target", "")]
+    [InlineData("apply", "CHANGES", "--target", "TARGET", "--only", "")]  // would otherwise mean "no selection"
+    [InlineData("apply", "CHANGES", "--target", "TARGET", "--actor", " ")]
+    public void Empty_arguments_are_usage_errors(params string[] args)
+    {
+        var target = _temp.File("target");
+        Assert.Equal(0, Run("init", target, "--from", Snapshot("seed.json")).Code);
+        Assert.Equal(0, Run("diff", Path.Combine(target, "catalog.json"), Snapshot("new.json"), "--changes", _temp.File("changes.json"), "-o", _temp.File("r.md")).Code);
+        var resolved = args.Select(a => a == "TARGET" ? target : a == "CHANGES" ? _temp.File("changes.json") : a).ToArray();
+
+        var result = Run(resolved);
+
+        Assert.Equal(CliApp.UsageError, result.Code);
+        Assert.Contains("empty", result.Err, StringComparison.Ordinal);
+        Assert.DoesNotContain("This is a bug", result.Err, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Writing_into_a_read_only_directory_exits_with_code_2()
     {

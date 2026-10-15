@@ -34,6 +34,12 @@ internal sealed class ParsedArguments
                     throw new UsageException($"{arg} needs a value.");
                 }
 
+                // An empty value is never meant: "--only ''" would otherwise read as no selection at all.
+                if (string.IsNullOrWhiteSpace(args[i + 1]))
+                {
+                    throw new UsageException($"{arg} needs a value; it is empty.");
+                }
+
                 if (!parsed._values.TryGetValue(canonical, out var list))
                 {
                     parsed._values[canonical] = list = [];
@@ -48,6 +54,10 @@ internal sealed class ParsedArguments
             else if (arg.StartsWith('-') && arg.Length > 1)
             {
                 throw new UsageException($"Unknown option '{arg}'.");
+            }
+            else if (string.IsNullOrWhiteSpace(arg))
+            {
+                throw new UsageException($"Argument {parsed.Positionals.Count + 1} is empty.");
             }
             else
             {
