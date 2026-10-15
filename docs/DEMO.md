@@ -104,7 +104,7 @@ Read 12 item(s) from northwind-pricelist.pdf into demo/2026-pdf.json.
 
 ## 4. Diff last year's catalog against the new workbook
 
-The flags hold risky changes for review; the duplicate key is blocked.
+The flags hold risky changes for review (the removal of `NW 20` counts as flagged); the duplicate key is blocked.
 
 ```text
 $ catalog-engine diff samples/northwind-2025.snapshot.json demo/2026.json
@@ -116,7 +116,7 @@ $ catalog-engine diff samples/northwind-2025.snapshot.json demo/2026.json
 
 | Added | Removed | Changed items | Field changes | Unchanged | Flagged | Blocked |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 | 1 | 4 | 6 | 1 | 4 | 1 |
+| 1 | 1 | 4 | 6 | 1 | 5 | 1 |
 
 ## Blocked (cannot be applied)
 

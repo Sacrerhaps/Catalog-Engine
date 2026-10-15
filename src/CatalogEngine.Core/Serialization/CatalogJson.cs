@@ -9,6 +9,7 @@ namespace CatalogEngine;
 /// <summary>
 /// The JSON contract for snapshots, change sets and journal entries: camelCase, enums as strings, nulls omitted,
 /// non-ASCII text kept readable (supplier names and Turkish product names should not turn into \u escapes).
+/// A null where the model has no null (a list, an item's source) is invalid JSON rather than a later crash.
 /// </summary>
 public static class CatalogJson
 {
@@ -94,6 +95,7 @@ public static class CatalogJson
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
             NumberHandling = JsonNumberHandling.Strict,
+            RespectNullableAnnotations = true,
         };
         options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
         options.MakeReadOnly(populateMissingResolver: true);

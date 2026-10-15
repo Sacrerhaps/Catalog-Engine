@@ -72,6 +72,6 @@ public sealed class TabularSampleTests : IDisposable
         Assert.Contains("ERROR duplicate-key", stderr.ToString(), StringComparison.Ordinal);
 
         var changes = CatalogDiffer.Compare(CatalogJson.ReadSnapshot(Sample("northwind-2025.snapshot.json")), CatalogJson.ReadSnapshot(snapshot));
-        Assert.Equal(new ChangeSummary(Added: 1, Removed: 1, ChangedItems: 4, FieldChanges: 6, Unchanged: 1, Flagged: 4, Blocked: 1), changes.Summary);
+        Assert.Equal(new ChangeSummary(Added: 1, Removed: 1, ChangedItems: 4, FieldChanges: 6, Unchanged: 1, Flagged: 5, Blocked: 1), changes.Summary);
     }
 }

@@ -47,7 +47,8 @@ public sealed class CatalogSnapshotBuilder
 
     /// <summary>
     /// Orders items by key (stable, so duplicates keep source order) and appends one
-    /// <see cref="ProblemCodes.DuplicateKey"/> error per duplicated key. Duplicates stay in the snapshot.
+    /// <see cref="ProblemCodes.DuplicateKey"/> error per duplicated key. Duplicates stay in the snapshot, and every
+    /// problem is recorded in <see cref="CatalogSnapshot.Problems"/> so a saved snapshot still carries its errors.
     /// </summary>
     public ReadResult Build()
     {
@@ -60,6 +61,6 @@ public sealed class CatalogSnapshotBuilder
         };
 
         var problems = _problems.Concat(snapshot.FindDuplicateKeys()).ToList();
-        return new ReadResult(snapshot, problems);
+        return new ReadResult(snapshot with { Problems = problems }, problems);
     }
 }

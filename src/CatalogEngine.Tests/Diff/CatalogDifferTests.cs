@@ -29,6 +29,7 @@ public class CatalogDifferTests
         var removed = Assert.Single(changes.Removed);
         Assert.Equal("NW 20", removed.Key);
         Assert.Equal(210m, removed.Item!.Prices["List"]);
+        Assert.Equal(ChangeFlags.Removed, removed.Flags);
 
         var changed = Assert.Single(changes.Changed);
         Assert.Equal(("NW 01", "price:List", "310", "325"), (changed.Key, changed.Field, changed.Old, changed.New));
@@ -36,7 +37,7 @@ public class CatalogDifferTests
         Assert.Equal(4.84m, changed.DeltaPercent);
 
         Assert.Equal(1, changes.UnchangedCount);
-        Assert.Equal(new ChangeSummary(1, 1, 1, 1, 1, 0, 0), changes.Summary);
+        Assert.Equal(new ChangeSummary(1, 1, 1, 1, 1, 1, 0), changes.Summary);
         Assert.Equal(Catalog.Epoch, changes.CreatedUtc);
         Assert.Equal(3, changes.Old.ItemCount);
         Assert.Equal("northwind-test", changes.New.ProfileName);

@@ -22,11 +22,13 @@ internal static class CliApp
           read <file> --profile <profile.json> -o <snapshot.json>
               Read a supplier price list (.xlsx, .xlsm, .csv, .tsv, .txt with a tabular profile; .pdf with a pdf
               profile) into a snapshot. The snapshot is written even when the source has errors; the exit code is 2.
-          diff <old.json> <new.json> [--price-jump <percent>] [-o <report.md>] [--changes <changes.json>]
+          diff <old.json> <new.json> [--price-jump <percent>] [-o <report.md>] [--changes <changes.json>] [--allow-errors]
               Compare two snapshots (a target's catalog.json is a snapshot too). Prints the report when -o is omitted.
-          apply <changes.json> --target <dir> [--only <id,id,...> | --include-flagged] [--actor <name>] [--force]
+              Refuses a snapshot whose read had errors (rows may be missing) unless --allow-errors is given.
+          apply <changes.json> --target <dir> [--only <id,id,...> | --include-flagged] [--actor <name>] [--force] [--allow-errors]
               Apply the listed ids, or every unflagged change, and write a journal entry. Flagged changes
-              (price jumps, zero or missing prices) are only applied when listed or with --include-flagged.
+              (price jumps, zero or missing prices, removals, currency changes) are only applied when listed or with
+              --include-flagged. A currency change and its item's price changes are applied together or not at all.
           rollback <journalId> --target <dir> [--actor <name>] [--force]
               Apply the exact inverse of a journal entry.
           init <dir> [--from <snapshot.json>]
@@ -86,6 +88,17 @@ internal static class CliApp
             stderr.WriteLine($"error: {ex.Message}");
             return Refused;
         }
+        catch (UnauthorizedAccessException ex)
+        {
+            stderr.WriteLine($"error: permission denied: {ex.Message}");
+            return Refused;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Last resort: a command line tool reports and exits with "failed"; it must not abort with a stack trace.
+            stderr.WriteLine($"error: unexpected {ex.GetType().Name}: {ex.Message} This is a bug; please report it with the input that caused it.");
+            return Refused;
+        }
     }
 
     private static int Read(string[] args, TextWriter stdout, TextWriter stderr)
@@ -117,10 +130,10 @@ internal static class CliApp
 
     private static int Diff(string[] args, TextWriter stdout, TimeProvider time)
     {
-        var parsed = ParsedArguments.Parse(args, Options(("--price-jump", null), ("--out", "-o"), ("--changes", null)), NoFlags);
-        parsed.ExpectPositionals(2, "diff <old.json> <new.json> [--price-jump <percent>] [-o <report.md>] [--changes <changes.json>]");
+        var parsed = ParsedArguments.Parse(args, Options(("--price-jump", null), ("--out", "-o"), ("--changes", null)), new HashSet<string> { "--allow-errors" });
+        parsed.ExpectPositionals(2, "diff <old.json> <new.json> [--price-jump <percent>] [-o <report.md>] [--changes <changes.json>] [--allow-errors]");
 
-        var options = DiffOptions.Default;
+        var options = DiffOptions.Default with { AllowSnapshotErrors = parsed.Flag("--allow-errors") };
         if (parsed.Value("--price-jump") is { } jump)
         {
             if (!decimal.TryParse(jump, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var threshold))
@@ -160,11 +173,9 @@ internal static class CliApp
         var parsed = ParsedArguments.Parse(
             args,
             Options(("--target", "-t"), ("--only", null), ("--actor", null)),
-            new HashSet<string> { "--force", "--include-flagged" });
-        parsed.ExpectPositionals(1, "apply <changes.json> --target <dir> [--only <id,id,...> | --include-flagged] [--actor <name>] [--force]");
+            new HashSet<string> { "--force", "--include-flagged", "--allow-errors" });
+        parsed.ExpectPositionals(1, "apply <changes.json> --target <dir> [--only <id,id,...> | --include-flagged] [--actor <name>] [--force] [--allow-errors]");
         var target = new JsonFileTarget(parsed.RequiredValue("--target"));
-        var changeSet = CatalogJson.ReadChangeSet(parsed.Positionals[0]);
-
         var only = parsed.Values("--only")
             .SelectMany(v => v.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             .ToList();
@@ -172,6 +183,12 @@ internal static class CliApp
         {
             throw new UsageException("--only and --include-flagged cannot be combined.");
         }
+
+        var changeSet = CatalogJson.ReadChangeSet(parsed.Positionals[0]);
+
+        // What is held back below is decided by the flags, so they must be the ones the content calls for, not
+        // whatever the file says (flags are not part of the change id).
+        ChangeApplier.Verify(changeSet);
 
         // Without an explicit selection, flagged changes (price jumps, zero or missing prices) are held back:
         // a suspicious price must be looked at by a person before it reaches a live store.
@@ -196,7 +213,7 @@ internal static class CliApp
             changeSet,
             selected,
             Actor(parsed),
-            new ApplyOptions { Force = parsed.Flag("--force") });
+            new ApplyOptions { Force = parsed.Flag("--force"), AllowSnapshotErrors = parsed.Flag("--allow-errors") });
 
         stdout.WriteLine($"Applied {entry.Changes.Count} change(s) to {entry.Items.Count} item(s). Journal entry: {entry.Id}{(entry.Forced ? " (forced)" : string.Empty)}");
         ReportSkipped(stdout, changeSet, held, only.Count > 0);
@@ -252,10 +269,11 @@ internal static class CliApp
             return Success;
         }
 
+        var rolledBack = JournalHistory.ActiveRollbacks(journal);
         foreach (var entry in journal)
         {
-            var reverted = journal.FirstOrDefault(e => e.Reverts == entry.Id);
-            var note = entry.Reverts is { } of ? $" reverts {of}" : reverted is not null ? $" (rolled back by {reverted.Id})" : string.Empty;
+            var note = (entry.Reverts is { } of ? $" reverts {of}" : string.Empty)
+                + (rolledBack.TryGetValue(entry.Id, out var by) ? $" (rolled back by {by.Id})" : string.Empty);
             stdout.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
                 $"{entry.Id}  {entry.Utc:u}  {entry.Operation.ToString().ToLowerInvariant(),-8}  {entry.Changes.Count,4} change(s)  {entry.Actor}{note}{(entry.Forced ? " [forced]" : string.Empty)}"));
