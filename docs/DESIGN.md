@@ -96,15 +96,31 @@ provenance). Consequences:
 - 64 bits make accidental collisions within one change set practically impossible.
 
 **Flags** are review hints, not policy: `PriceJump` (strictly above the threshold, either direction),
-`PriceMissing`, `SuspiciousZero`, and the blocking `KeyCollision`. The library applies whatever ids it is given;
-the CLI holds flagged changes back unless they are selected explicitly, because the CLI has no review screen.
+`PriceMissing`, `SuspiciousZero`, `Removed`, `CurrencyChanged`, and the blocking `KeyCollision`. The library
+applies whatever ids it is given; the CLI holds flagged changes back unless they are selected explicitly, because
+the CLI has no review screen.
+
+- **Removals are flagged.** A reader that skips a row (a blank code cell, a "price on request" line, a price it
+  rejected) produces exactly the same diff as a discontinued product. Deleting live products is the most expensive
+  mistake an import can make, so it always needs a person.
+- **A currency change is one unit.** When an item's currency changes, the currency change and every price change of
+  that item carry `CurrencyChanged`, and the applier refuses a selection that contains only some of them: either
+  half alone leaves amounts labelled with the wrong currency (22,001 "USD"). No delta, percentage or `PriceJump` is
+  computed across currencies; 22,001 TRY to 650 USD is not a 97% drop.
+- **Flags are derived, never trusted.** Flags depend only on a change's content, the other changes of the same item
+  (for `CurrencyChanged`) and the change set's threshold. They are deliberately not part of the id (the id names a
+  difference; reviewing it under another threshold must not rename it). Instead, `ChangeApplier.Verify` derives them
+  again before anything is selected and refuses a file whose flags differ, so stripping `"flags"` from a change file
+  cannot release a held change. The threshold stays an explicit, visible review setting. `source` and `note` are
+  informational and not covered either; the applier copies `source` into the target as provenance.
 
 ## Apply and the journal
 
 `ChangeApplier.Apply(target, changeSet, selectedIds, actor)`:
 
-1. Resolves the selection (unknown or blocked ids are errors), recomputes every id, rejects malformed or
-   duplicate field targets.
+1. Verifies the whole change set (every id and every flag recomputed from content), refuses a change set computed
+   from a snapshot with read errors unless allowed explicitly, resolves the selection (unknown or blocked ids are
+   errors), refuses part of a currency change, and rejects malformed or duplicate field targets.
 2. Reads the target and checks each change's precondition against the current state: an added key must be
    absent, a removed item must still exist with the same content, a changed field must still hold `old`.
 3. Refuses on any conflict, listing all of them, unless `Force` is set. Force overrides *value* conflicts only;
@@ -122,7 +138,11 @@ which closes the window between the engine's read and the target's write (`Targe
 not from the change file: if the apply was forced over a diverged value, the inverse restores the value that was
 actually there. The inverse is checked like any apply: if a later edit touched one of those fields, rollback
 refuses (unless forced) instead of overwriting the newer edit. A rollback is journaled itself (`reverts` points to
-the original entry), an entry cannot be rolled back twice, and rolling back a rollback re-applies the import.
+the original entry), an entry cannot be rolled back twice while that rollback is in effect, and rolling back a
+rollback re-applies the import and puts the original entry back in effect (`JournalHistory` works out which entries
+are currently undone). Every entry also records the catalog's source file list before and after the operation;
+targets apply the difference, so a rollback removes the source files its import added, and a file another writer
+added in the meantime is kept.
 
 ## The JSON file target
 
@@ -197,7 +217,11 @@ rejected because headers would still mix between the tables.
 **Partial rows are not published.** A row with an unreadable price, a currency marker that contradicts the profile,
 or a price point read twice with different amounts produces an error and no item. Keeping the row with fewer
 prices would turn a reading problem into a "price removed" change. A read that yields no items at all is an error
-too: an empty snapshot would diff as "every product removed", and removals carry no review flag.
+too: an empty snapshot would diff as "every product removed".
+
+**Read errors travel with the snapshot.** A snapshot stores the problems of its read, and the differ and the applier
+refuse one with errors (other than duplicate keys, which stay in the items and are blocked by the differ) unless
+the caller allows it explicitly: the rejected row is absent, and without its error the diff would call it removed.
 
 **What the author sees is what the reader does.** `inspect-pdf --profile` and the reader run the same
 `PdfLineInterpreter`, so the labels and fields in the inspection are exactly what `read` stores.
@@ -217,7 +241,8 @@ rebuilt lines of the committed file with freshly generated ones instead of bytes
 ## Out of scope for v1
 
 - Fuzzy matching of renamed codes. A renamed product shows up as one removal and one addition, both reviewable.
-- Currency conversion. A currency change is reported as a field change; deltas are computed per stored value.
+- Currency conversion. A currency change is reported as a flagged unit with the item's price changes; no deltas
+  are computed across currencies.
 - Multi-file snapshots and merging several price lists into one target catalog.
 - OCR. Scanned PDFs without a text layer have to be converted before they can be read.
 - Any UI. The change set and journal are designed to be rendered by the consuming application's admin panel.

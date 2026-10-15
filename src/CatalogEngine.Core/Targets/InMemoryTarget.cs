@@ -41,7 +41,7 @@ public sealed class InMemoryTarget : ITarget
             {
                 CreatedUtc = entry.Utc,
                 Items = items.Values.OrderBy(i => i.Key, StringComparer.Ordinal).ToList(),
-                SourceFiles = TransitionWriter.MergeSourceFiles(_snapshot.SourceFiles, entry.SourceFiles),
+                SourceFiles = TransitionWriter.ApplySourceFiles(_snapshot.SourceFiles, entry),
             };
             _journal.Add(entry);
         }

@@ -23,7 +23,9 @@ The engine treats an import as a reviewable, reversible transaction:
 - **Every value has provenance**: file, page, row and the raw text it was parsed from.
 - **Nothing is merged or guessed silently**: a code that appears twice is an error, not "last row wins".
 - **The diff is the unit of review**: each difference has a stable id, review flags (price jump, zero price,
-  missing price, key collision) and can be approved individually.
+  missing price, removal, currency change, key collision) and can be approved individually.
+- **A bad read stops the pipeline**: a snapshot keeps the problems its reader reported, and `diff` and `apply`
+  refuse one with read errors unless told otherwise, because a rejected row is simply missing from it.
 - **Apply is optimistic and journaled**: a change only lands if the target still holds the value it was computed
   against; the journal stores the full before/after state of every touched item.
 - **Rollback is exact**: it applies the inverse of a journal entry and refuses if those fields were edited since.
@@ -95,8 +97,8 @@ catalog-engine init demo/shop --from samples/northwind-2025.snapshot.json
 # 2. What would the 2026 price list change? (report.md for people, changes.json for machines)
 catalog-engine diff demo/shop/catalog.json samples/northwind-2026.snapshot.json -o demo/report.md --changes demo/changes.json
 
-# 3. Apply every unflagged change. Flagged ones (price jump, zero or missing price) are held for review,
-#    blocked ones (duplicate keys) are never applied.
+# 3. Apply every unflagged change. Flagged ones (price jump, zero or missing price, removal, currency change)
+#    are held for review, blocked ones (duplicate keys) are never applied.
 catalog-engine apply demo/changes.json --target demo/shop --actor alice
 
 # 4. Approve a flagged change explicitly by id (ids are printed in the report and by apply).
@@ -121,6 +123,12 @@ catalog-engine read samples/northwind-pricelist.pdf --profile samples/profiles/n
 The two tabular reads exit with code 2 on purpose: the list repeats `NW 50`, a duplicate key is an error, and the
 snapshot is still written so the diff can show it as a blocked change.
 
+A snapshot keeps every problem its read reported (`problems`). `diff` refuses a snapshot with read errors, and
+`apply` refuses a change set computed from one, because a row the reader rejected (an unreadable price, a currency
+marker that contradicts the profile) is missing from the snapshot and would otherwise be diffed as a removal or an
+unchanged price. Duplicate keys are the exception: both rows stay in the snapshot and the diff blocks the key itself.
+`--allow-errors` overrides the refusal, once at `diff` (the report then lists the errors) and again at `apply`.
+
 Exit codes: `0` success, `1` usage error, `2` refused or failed (conflicts, read errors).
 
 ### What the diff reports
@@ -133,10 +141,17 @@ Exit codes: `0` success, `1` usage error, `2` refused or failed (conflicts, read
 
 | Flag | Raised when | Effect |
 |---|---|---|
-| `PriceJump` | A price moves by more than `--price-jump` percent (default 15) in either direction. | Review hint; held by the CLI unless selected. |
+| `PriceJump` | A price moves by more than `--price-jump` percent (default 15) in either direction, in the same currency. | Review hint; held by the CLI unless selected. |
 | `PriceMissing` | A price point disappears, or an added item has no price. | Review hint; held by the CLI unless selected. |
 | `SuspiciousZero` | A new price is 0. | Review hint; held by the CLI unless selected. |
+| `Removed` | An item is missing from the new snapshot (often a row the reader skipped, not a discontinued product). | Review hint; held by the CLI unless selected. |
+| `CurrencyChanged` | The item's currency changes; set on the currency change and on every price change of that item. | Held by the CLI unless selected; the currency change and its price changes are applied together or not at all, and no delta or percentage is computed across currencies. |
 | `KeyCollision` | A key occurs more than once in either snapshot. | **Blocks** the change; fix the source or profile and diff again. |
+
+Flags are not part of the change id. `apply` derives every change's flags again from its content and the change
+set's `priceJumpThresholdPercent`, and refuses a change file whose flags differ, so deleting `"flags"` from
+`changes.json` cannot release a held change. The threshold itself is a visible review setting (it is printed in the
+report); choosing another one means running `diff --price-jump` again.
 
 ## Using the library
 
@@ -469,10 +484,12 @@ The reasoning is in [docs/DESIGN.md](docs/DESIGN.md). In short:
 - **`decimal`, never `double`**, with strict thousands-group validation, because a mis-read column usually shows
   up as a malformed number.
 - **Deterministic diff ids** (hash of key, field, old and new value) so a selection survives a re-run and an
-  edited change file is rejected.
+  edited change file is rejected; review flags are re-derived at apply time rather than trusted from the file.
 - **Optimistic concurrency twice**: field-level expectations checked by the engine, compare-and-swap of whole
   item states inside the target.
-- **Rollback from recorded state**, not from the change file, so it is exact even after a forced apply.
+- **Rollback from recorded state**, not from the change file, so it is exact even after a forced apply. The journal
+  also records the catalog's source file list before and after each operation, so a rollback restores it, and
+  rolling back a rollback puts the original entry back in effect (it can then be rolled back again).
 
 ## Local package feed
 
@@ -492,6 +509,9 @@ In the consuming solution, add the folder as a package source (for example in it
 ```
 
 and reference `CatalogEngine.Core` / `CatalogEngine.Readers` version `0.1.0`.
+
+Release builds set `ContinuousIntegrationBuild`, so source and `.pdb` paths inside the packed DLLs are `/_/...`
+rather than the packing machine's directories.
 
 NuGet caches a package by id and version. After re-packing the same version, clear the cached copy
 (`dotnet nuget locals global-packages --clear`) or, better, bump `<Version>` in `Directory.Build.props`.

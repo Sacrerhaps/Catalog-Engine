@@ -6,6 +6,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
+    <!--
+      Release builds (what `dotnet pack` produces) map source and .pdb paths to /_/ (deterministic source paths), so
+      a published package never carries a workstation path such as /Users/<name>/... in its DLLs. Debug builds keep
+      real paths for local debugging.
+    -->
+    <ContinuousIntegrationBuild Condition="'$(Configuration)' == 'Release'">true</ContinuousIntegrationBuild>
     <InvariantGlobalization>false</InvariantGlobalization>
 
     <!-- Only the libraries are published; everything else opts out. -->

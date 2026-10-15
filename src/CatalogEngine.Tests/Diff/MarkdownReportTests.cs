@@ -19,7 +19,7 @@ public class MarkdownReportTests
         var report = MarkdownReport.Render(changes);
 
         Assert.Contains("# Catalog changes", report, StringComparison.Ordinal);
-        Assert.Contains("| 1 | 1 | 1 | 1 | 0 | 2 | 1 |", report, StringComparison.Ordinal);
+        Assert.Contains("| 1 | 1 | 1 | 1 | 0 | 3 | 1 |", report, StringComparison.Ordinal);
         Assert.Contains("## Blocked (cannot be applied)", report, StringComparison.Ordinal);
         Assert.Contains("## Added", report, StringComparison.Ordinal);
         Assert.Contains("## Removed", report, StringComparison.Ordinal);
