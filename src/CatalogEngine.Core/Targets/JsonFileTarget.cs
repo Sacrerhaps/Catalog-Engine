@@ -36,7 +36,9 @@ public sealed class JsonFileTarget : ITarget
     public bool IsInitialized => File.Exists(CatalogPath);
 
     /// <summary>Creates the directory and an initial catalog (empty, or <paramref name="seed"/>).</summary>
-    /// <exception cref="CatalogEngineException">The directory already holds a catalog, or the seed has duplicate keys.</exception>
+    /// <exception cref="CatalogEngineException">
+    /// The directory already holds a catalog, or the seed has duplicate keys or other read errors.
+    /// </exception>
     public static JsonFileTarget Initialize(string directory, CatalogSnapshot? seed = null, TimeProvider? time = null)
     {
         var target = new JsonFileTarget(directory);
@@ -53,10 +55,21 @@ public sealed class JsonFileTarget : ITarget
                 $"Cannot initialize a target from a snapshot with duplicate keys: {string.Join(", ", duplicates.Select(d => d.Key))}.");
         }
 
+        var errors = snapshot.FindBlockingErrors();
+        if (errors.Count > 0)
+        {
+            throw new CatalogEngineException(
+                $"Cannot initialize a target from a snapshot whose read had {errors.Count} error(s); rows may be missing. Fix the source and read it again."
+                + Environment.NewLine + string.Join(Environment.NewLine, errors.Take(20).Select(e => "  - " + e)));
+        }
+
         System.IO.Directory.CreateDirectory(target.Directory);
         WriteAtomically(target.CatalogPath, CatalogJson.Serialize(snapshot with
         {
             Items = snapshot.Items.OrderBy(i => i.Key, StringComparer.Ordinal).ToList(),
+
+            // The catalog is the store's state from now on, not a reading; the seed file keeps its own problems.
+            Problems = [],
         }));
         return target;
     }
@@ -107,7 +120,7 @@ public sealed class JsonFileTarget : ITarget
         {
             CreatedUtc = entry.Utc,
             Items = items.Values.OrderBy(i => i.Key, StringComparer.Ordinal).ToList(),
-            SourceFiles = TransitionWriter.MergeSourceFiles(snapshot.SourceFiles, entry.SourceFiles),
+            SourceFiles = TransitionWriter.ApplySourceFiles(snapshot.SourceFiles, entry),
         };
 
         var temporary = CatalogPath + ".tmp-" + Guid.NewGuid().ToString("N");

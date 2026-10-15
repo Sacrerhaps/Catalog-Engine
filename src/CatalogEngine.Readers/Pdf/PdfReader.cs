@@ -30,6 +30,7 @@ public sealed partial class PdfReader : ICatalogReader
         var pages = SelectPages(pdf, layout.PageCount, document.FileName, builder);
         var interpreter = new PdfLineInterpreter(pdf, document.FileName);
         var options = PdfLayoutOptions.From(pdf);
+        var priced = 0;
 
         foreach (var number in pages)
         {
@@ -44,16 +45,26 @@ public sealed partial class PdfReader : ICatalogReader
                 if (outcome.Item is { } item)
                 {
                     builder.AddItem(item);
+                    priced += item.Prices.Count > 0 ? 1 : 0;
                 }
             }
         }
 
-        // An empty snapshot would diff as "every product removed", and removals are not review-flagged.
+        // An empty snapshot would diff as "every product removed".
         if (builder.ItemCount == 0 && pages.Count > 0)
         {
             builder.AddProblem(Problem.Error(
                 ProblemCodes.LayoutMismatch,
                 $"No item rows on page(s) {Describe(pages)}. Check row.pattern against the lines printed by 'inspect-pdf'.",
+                source: new SourceRef(document.FileName)));
+        }
+        else if (builder.ItemCount > 0 && priced == 0)
+        {
+            // Rows without prices are items (price on request), but a list in which no row has a price is a layout
+            // problem, such as price anchors that no longer line up: diffed, every price would be removed.
+            builder.AddProblem(Problem.Error(
+                ProblemCodes.LayoutMismatch,
+                $"No prices on page(s) {Describe(pages)}: none of the {builder.ItemCount} item rows has a price. Check row.prices and the price anchors against the lines printed by 'inspect-pdf'.",
                 source: new SourceRef(document.FileName)));
         }
 

@@ -13,6 +13,10 @@ public sealed record CatalogSnapshot
 {
     public const int CurrentSchemaVersion = 1;
 
+    private readonly IReadOnlyList<SourceFile> _sourceFiles = [];
+    private readonly IReadOnlyList<CatalogItem> _items = [];
+    private readonly IReadOnlyList<Problem> _problems = [];
+
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
     /// <summary>Name of the profile that produced the snapshot, if any.</summary>
@@ -20,12 +24,46 @@ public sealed record CatalogSnapshot
 
     public DateTimeOffset CreatedUtc { get; init; }
 
-    public IReadOnlyList<SourceFile> SourceFiles { get; init; } = [];
+    public IReadOnlyList<SourceFile> SourceFiles
+    {
+        get => _sourceFiles;
+        init => _sourceFiles = Guard.NoNullEntries(value, "sourceFiles");
+    }
 
     /// <summary>Items ordered by key (ordinal); ties keep source order.</summary>
-    public IReadOnlyList<CatalogItem> Items { get; init; } = [];
+    public IReadOnlyList<CatalogItem> Items
+    {
+        get => _items;
+        init => _items = Guard.NoNullEntries(value, "items");
+    }
+
+    /// <summary>
+    /// Everything the reader reported while producing this snapshot. Kept with the items because a row the reader
+    /// rejected is simply absent from <see cref="Items"/>: without its error, a diff would take it for a removal.
+    /// Empty for a target's catalog.
+    /// </summary>
+    public IReadOnlyList<Problem> Problems
+    {
+        get => _problems;
+        init => _problems = Guard.NoNullEntries(value, "problems");
+    }
 
     public static CatalogSnapshot Empty { get; } = new();
+
+    /// <summary>
+    /// Whether a read problem makes the snapshot unsafe to diff or apply: every error except
+    /// <see cref="ProblemCodes.DuplicateKey"/>. Duplicates are exempt because both rows stay in <see cref="Items"/>,
+    /// so the differ sees them itself and blocks the key; every other error means a row is missing or wrong.
+    /// </summary>
+    public static bool IsBlockingError(Problem problem)
+    {
+        ArgumentNullException.ThrowIfNull(problem);
+        return problem.Severity == ProblemSeverity.Error
+            && !string.Equals(problem.Code, ProblemCodes.DuplicateKey, StringComparison.Ordinal);
+    }
+
+    /// <summary>The read errors that make this snapshot unsafe to diff or apply (see <see cref="IsBlockingError"/>).</summary>
+    public IReadOnlyList<Problem> FindBlockingErrors() => Problems.Where(IsBlockingError).ToList();
 
     /// <summary>One error per key that occurs more than once, listing every occurrence.</summary>
     public IReadOnlyList<Problem> FindDuplicateKeys()

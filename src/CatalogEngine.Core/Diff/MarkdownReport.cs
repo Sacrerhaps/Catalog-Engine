@@ -24,6 +24,22 @@ public static class MarkdownReport
         md.AppendLine(Invariant, $"| {summary.Added} | {summary.Removed} | {summary.ChangedItems} | {summary.FieldChanges} | {summary.Unchanged} | {summary.Flagged} | {summary.Blocked} |");
         md.AppendLine();
 
+        var readErrors = changeSet.Old.ReadErrors.Select(p => ("old", p)).Concat(changeSet.New.ReadErrors.Select(p => ("new", p))).ToList();
+        if (readErrors.Count > 0)
+        {
+            md.AppendLine("## Read errors (diffed with errors allowed)").AppendLine();
+            md.AppendLine("Rows the reader rejected are missing from their snapshot: they show up below as removed or unchanged. Applying this change set needs errors to be allowed again.");
+            md.AppendLine();
+            md.AppendLine("| Snapshot | Code | Message | Source |");
+            md.AppendLine("|---|---|---|---|");
+            foreach (var (side, problem) in readErrors)
+            {
+                md.AppendLine(Invariant, $"| {side} | {Cell(problem.Code)} | {Cell(problem.Message)} | {Cell(problem.Source?.ToString())} |");
+            }
+
+            md.AppendLine();
+        }
+
         if (changeSet.IsEmpty)
         {
             md.AppendLine("No differences.");

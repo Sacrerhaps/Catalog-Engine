@@ -106,6 +106,11 @@ public abstract record CatalogProfile
             errors.Add($"defaults: '{field}' is not a text field (use series, name, type or attr:<name>).");
         }
 
+        foreach (var field in Defaults.Where(d => d.Value is null).Select(d => d.Key))
+        {
+            errors.Add($"defaults: '{field}' is null; give it a text or leave it out.");
+        }
+
         foreach (var (field, transforms) in Transforms)
         {
             if (field != AllFields && field != ItemField.Code && !ItemField.IsTextField(field))
@@ -113,9 +118,16 @@ public abstract record CatalogProfile
                 errors.Add($"transforms: '{field}' is not a text field.");
             }
 
-            foreach (var transform in transforms.Where(t => !TextTransforms.IsKnown(t)))
+            // JSON null is not checked by the serializer inside maps and lists, so a hand-written null lands here.
+            if (transforms is null)
             {
-                errors.Add($"transforms: '{transform}' is unknown (known: {string.Join(", ", TextTransforms.Known)}).");
+                errors.Add($"transforms: '{field}' is null; give it a list such as [\"trim\"] or leave it out.");
+                continue;
+            }
+
+            foreach (var transform in transforms.Where(t => t is null || !TextTransforms.IsKnown(t)))
+            {
+                errors.Add($"transforms: '{transform ?? "null"}' is unknown (known: {string.Join(", ", TextTransforms.Known)}).");
             }
         }
     }

@@ -112,16 +112,32 @@ provenance). Consequences:
 - 64 bits make accidental collisions within one change set practically impossible.
 
 **Flags** are review hints, not policy: `PriceJump` (strictly above the threshold, either direction),
-`PriceMissing`, `SuspiciousZero`, `LikelyRename` (an added and a removed key that differ only in separators), and
-the blocking `KeyCollision`. The library applies whatever ids it is given;
-the CLI holds flagged changes back unless they are selected explicitly, because the CLI has no review screen.
+`PriceMissing`, `SuspiciousZero`, `Removed`, `CurrencyChanged`, `LikelyRename` (an added and a removed key that
+differ only in separators), and the blocking `KeyCollision`. The library applies whatever ids it is given; the CLI
+holds flagged changes back unless they are selected explicitly, because the CLI has no review screen.
+
+- **Removals are flagged.** A reader that skips a row (a blank code cell, a "price on request" line, a price it
+  rejected) produces exactly the same diff as a discontinued product. Deleting live products is the most expensive
+  mistake an import can make, so it always needs a person.
+- **A currency change is one unit.** When an item's currency changes, the currency change and every price change of
+  that item carry `CurrencyChanged`, and the applier refuses a selection that contains only some of them: either
+  half alone leaves amounts labelled with the wrong currency (22,001 "USD"). No delta, percentage or `PriceJump` is
+  computed across currencies; 22,001 TRY to 650 USD is not a 97% drop.
+- **Flags are derived, never trusted.** Flags depend only on a change's content, the other changes of the change set
+  (the same item's changes for `CurrencyChanged`, the other side's keys for `LikelyRename`) and the change set's
+  threshold. They are deliberately not part of the id (the id names a difference; reviewing it under another
+  threshold must not rename it). Instead, `ChangeApplier.Verify` derives them again before anything is selected and
+  refuses a file whose flags differ, so stripping `"flags"` from a change file cannot release a held change. The
+  threshold stays an explicit, visible review setting. `source` and `note` are informational and not covered
+  either; the applier copies `source` into the target as provenance.
 
 ## Apply and the journal
 
 `ChangeApplier.Apply(target, changeSet, selectedIds, actor)`:
 
-1. Resolves the selection (unknown or blocked ids are errors), recomputes every id, rejects malformed or
-   duplicate field targets.
+1. Verifies the whole change set (every id and every flag recomputed from content), refuses a change set computed
+   from a snapshot with read errors unless allowed explicitly, resolves the selection (unknown or blocked ids are
+   errors), refuses part of a currency change, and rejects malformed or duplicate field targets.
 2. Reads the target and checks each change's precondition against the current state: an added key must be
    absent, a removed item must still exist with the same content, a changed field must still hold `old`.
 3. Refuses on any conflict, listing all of them, unless `Force` is set. Force overrides *value* conflicts only;
@@ -139,7 +155,11 @@ which closes the window between the engine's read and the target's write (`Targe
 not from the change file: if the apply was forced over a diverged value, the inverse restores the value that was
 actually there. The inverse is checked like any apply: if a later edit touched one of those fields, rollback
 refuses (unless forced) instead of overwriting the newer edit. A rollback is journaled itself (`reverts` points to
-the original entry), an entry cannot be rolled back twice, and rolling back a rollback re-applies the import.
+the original entry), an entry cannot be rolled back twice while that rollback is in effect, and rolling back a
+rollback re-applies the import and puts the original entry back in effect (`JournalHistory` works out which entries
+are currently undone). Every entry also records the catalog's source file list before and after the operation;
+targets apply the difference, so a rollback removes the source files its import added, and a file another writer
+added in the meantime is kept.
 
 ## The JSON file target
 
@@ -153,7 +173,8 @@ check, which is the safe outcome.
 
 Profiles are data, so they are validated like input: every error is reported at once, unknown properties are
 rejected (a typo must not silently change which rows are read), regular expressions are compiled up front and
-run with a timeout. Text transforms are a closed list rather than an expression language; anything more complex
+run with a timeout. The same goes for names inside a property: a PDF column anchor or a named group that nothing
+reads, or a mapping to a numbered group (which is never read), is an error rather than a field that stays empty. Text transforms are a closed list rather than an expression language; anything more complex
 belongs in a reader, with tests.
 
 ## Reading spreadsheets and CSV
@@ -213,10 +234,14 @@ sections run over several pages without repeating their heading. A section clear
 same field is filled from several places, the most specific wins: the row's own group, then the block, then the
 section, then the profile's `defaults`.
 
-**A row needs a price.** Captions under product photos repeat codes, and so do cross-references in notes. If any
-line matching the code pattern became an item, captions would create duplicate keys or price-less products. A
-matched line without a parsed price is reported as `no-prices` at *info* level: it is expected in a catalogue,
-but still visible to whoever wonders why a code is missing.
+**A row without a price is still an item.** A "price on request" row that is left out of the snapshot looks to the
+diff exactly like a discontinued product: it would show up as a removal, which is held for review but tells the
+reviewer the wrong story. So a matched row whose price cells are all empty becomes an item without prices plus a
+`no-prices` warning, as in the tabular readers, and the diff flags the missing prices for review. Captions under product photos repeat codes too,
+which is why profiles make the price cells required: a caption then does not match the row pattern. It is not
+silently text either: a line that starts with a code but is not a row is a `possible-row` warning, until the
+author adds it to `ignore`. A list in which no row has a price at all is an error, because it usually means price
+anchors that no longer line up, and diffed it would remove every price.
 
 **Positions beat patterns.** Regular expressions cannot tell which column an empty cell belongs to: a lazy pattern
 moves the next number into it, and the result looks plausible. Column anchors assign words by their horizontal
@@ -225,10 +250,42 @@ only has to recognise a row. Pages with two tables side by side are handled the 
 read each band separately, so each table keeps its own headers. Splitting one line into several matches was
 rejected because headers would still mix between the tables.
 
+**One line, one row.** When a page needs regions but the profile has none, a line holds a row of each table, and a
+lazy description group happily swallows the right-hand row: the left product gets the right one's name and prices,
+and the right one disappears. The reader therefore checks every matched row for a second one: `row.pattern`
+matching again after the first match (or, with anchors, in words beyond the anchored table), or a code-shaped word
+outside the code group (in text no field reads, or in any captured text field). "Code-shaped" is defined by the
+profile itself, as the body of its `code` group, rather than by a built-in guess: the author controls it, and a
+group too loose to tell codes from words fails loudly on the first row instead of quietly on the hundredth. Such a
+line is an error for every row on it, and none of it is read.
+
+Codes alone miss a right-hand row whose code has another shape (`NW-51` next to `NW 01`) or that has none ("Armrest
+kit"), and those cases publish wrong prices rather than lose a row. So the reader also asks whether the text up to a
+word of the name is already a complete row: the profile's own pattern, matched against that prefix, finding at least
+two price cells inside what the full match calls the name. A name rarely holds as many price-shaped numbers as a row
+has prices, and when it does the remedy is a more specific price group. One price cell is not enough evidence: "Desk
+1600 mm 1.250" and "Aria 1.250 Armrest kit 120" have the same shape, so one-price layouts rely on the code checks and
+on `regions`.
+
+Some catalogues do mention codes in names, or use numeric codes next to dimensions. `row.allowCodesInText` accepts a
+code-shaped word inside a text field, but only where the text before it is not a complete row, so the switch does not
+let a side-by-side line through when the left row is complete. Text that no field reads is checked either way: a
+pattern ending in `.*` with column anchors otherwise consumes the right-hand table without reading or reporting it.
+
 **Partial rows are not published.** A row with an unreadable price, a currency marker that contradicts the profile,
 or a price point read twice with different amounts produces an error and no item. Keeping the row with fewer
-prices would turn a reading problem into a "price removed" change. A read that yields no items at all is an error
-too: an empty snapshot would diff as "every product removed", and removals carry no review flag.
+prices would turn a reading problem into a "price removed" change. Price cells printed so close together that the
+PDF library returns one word ("1.250,001.300,00") are an error too, whether or not the line matched the pattern: a
+strict pattern would otherwise turn the row into plain text, and a loose one would shift its columns. A word only
+counts as glued when every part is a well-formed amount of one kind with the same separators (all with two decimals,
+or all whole amounts with thousands groups, each optionally marked with a currency before or after it), so a
+malformed single amount is still reported as `invalid-price`. Every such error carries the row's key, so the product
+it concerns is known. A read that yields no items at all is an error too: an empty snapshot would diff as "every
+product removed".
+
+**Read errors travel with the snapshot.** A snapshot stores the problems of its read, and the differ and the applier
+refuse one with errors (other than duplicate keys, which stay in the items and are blocked by the differ) unless
+the caller allows it explicitly: the rejected row is absent, and without its error the diff would call it removed.
 
 **What the author sees is what the reader does.** `inspect-pdf --profile` and the reader run the same
 `PdfLineInterpreter`, so the labels and fields in the inspection are exactly what `read` stores.
@@ -249,7 +306,8 @@ rebuilt lines of the committed file with freshly generated ones instead of bytes
 
 - Fuzzy matching of renamed codes. A renamed product shows up as one removal and one addition, both reviewable;
   only the separator-only case (`NW01` → `NW-01`) is paired, as `LikelyRename`.
-- Currency conversion. A currency change is reported as a field change; deltas are computed per stored value.
+- Currency conversion. A currency change is reported as a flagged unit with the item's price changes; no deltas
+  are computed across currencies.
 - Multi-file snapshots and merging several price lists into one target catalog.
 - OCR. Scanned PDFs without a text layer have to be converted before they can be read.
 - Any UI. The change set and journal are designed to be rendered by the consuming application's admin panel.

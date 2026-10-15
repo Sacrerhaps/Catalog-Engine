@@ -24,11 +24,12 @@ public sealed class SampleTests : IDisposable
 
         var changes = CatalogDiffer.Compare(old, @new);
 
-        Assert.Equal(new ChangeSummary(Added: 1, Removed: 1, ChangedItems: 4, FieldChanges: 6, Unchanged: 1, Flagged: 4, Blocked: 1), changes.Summary);
+        Assert.Equal(new ChangeSummary(Added: 1, Removed: 1, ChangedItems: 4, FieldChanges: 6, Unchanged: 1, Flagged: 5, Blocked: 1), changes.Summary);
         Assert.Contains(changes.Changes, c => c.Flags == ChangeFlags.PriceJump);
         Assert.Contains(changes.Changes, c => c.Flags == ChangeFlags.PriceMissing);
         Assert.Contains(changes.Changes, c => c.Flags.HasFlag(ChangeFlags.SuspiciousZero));
         Assert.Contains(changes.Changes, c => c.IsBlocked);
+        Assert.Contains(changes.Changes, c => c.Flags == ChangeFlags.Removed);
     }
 
     [Fact]

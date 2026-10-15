@@ -23,7 +23,9 @@ The engine treats an import as a reviewable, reversible transaction:
 - **Every value has provenance**: file, page, row and the raw text it was parsed from.
 - **Nothing is merged or guessed silently**: a code that appears twice is an error, not "last row wins".
 - **The diff is the unit of review**: each difference has a stable id, review flags (price jump, zero price,
-  missing price, key collision) and can be approved individually.
+  missing price, removal, currency change, key collision) and can be approved individually.
+- **A bad read stops the pipeline**: a snapshot keeps the problems its reader reported, and `diff` and `apply`
+  refuse one with read errors unless told otherwise, because a rejected row is simply missing from it.
 - **Apply is optimistic and journaled**: a change only lands if the target still holds the value it was computed
   against; the journal stores the full before/after state of every touched item.
 - **Rollback is exact**: it applies the inverse of a journal entry and refuses if those fields were edited since.
@@ -95,8 +97,8 @@ catalog-engine init demo/shop --from samples/northwind-2025.snapshot.json
 # 2. What would the 2026 price list change? (report.md for people, changes.json for machines)
 catalog-engine diff demo/shop/catalog.json samples/northwind-2026.snapshot.json -o demo/report.md --changes demo/changes.json
 
-# 3. Apply every unflagged change. Flagged ones (price jump, zero or missing price) are held for review,
-#    blocked ones (duplicate keys) are never applied.
+# 3. Apply every unflagged change. Flagged ones (price jump, zero or missing price, removal, currency change)
+#    are held for review, blocked ones (duplicate keys) are never applied.
 catalog-engine apply demo/changes.json --target demo/shop --actor alice
 
 # 4. Approve a flagged change explicitly by id (ids are printed in the report and by apply).
@@ -121,6 +123,12 @@ catalog-engine read samples/northwind-pricelist.pdf --profile samples/profiles/n
 The two tabular reads exit with code 2 on purpose: the list repeats `NW 50`, a duplicate key is an error, and the
 snapshot is still written so the diff can show it as a blocked change.
 
+A snapshot keeps every problem its read reported (`problems`). `diff` refuses a snapshot with read errors, and
+`apply` refuses a change set computed from one, because a row the reader rejected (an unreadable price, a currency
+marker that contradicts the profile) is missing from the snapshot and would otherwise be diffed as a removal or an
+unchanged price. Duplicate keys are the exception: both rows stay in the snapshot and the diff blocks the key itself.
+`--allow-errors` overrides the refusal, once at `diff` (the report then lists the errors) and again at `apply`.
+
 Exit codes: `0` success, `1` usage error, `2` refused or failed (conflicts, read errors).
 
 ### What the diff reports
@@ -133,11 +141,18 @@ Exit codes: `0` success, `1` usage error, `2` refused or failed (conflicts, read
 
 | Flag | Raised when | Effect |
 |---|---|---|
-| `PriceJump` | A price moves by more than `--price-jump` percent (default 15) in either direction. | Review hint; held by the CLI unless selected. |
+| `PriceJump` | A price moves by more than `--price-jump` percent (default 15) in either direction, in the same currency. | Review hint; held by the CLI unless selected. |
 | `PriceMissing` | A price point disappears, or an added item has no price. | Review hint; held by the CLI unless selected. |
 | `SuspiciousZero` | A new price is 0. | Review hint; held by the CLI unless selected. |
-| `LikelyRename` | An added and a removed key differ only in separators (`NW01` / `NW-01`). Both changes are flagged. | Review hint; held by the CLI unless selected. Apply both to replace the item, or neither. |
+| `Removed` | An item is missing from the new snapshot (often a row the reader skipped, not a discontinued product). | Review hint; held by the CLI unless selected. |
+| `CurrencyChanged` | The item's currency changes; set on the currency change and on every price change of that item. | Held by the CLI unless selected; the currency change and its price changes are applied together or not at all, and no delta or percentage is computed across currencies. |
+| `LikelyRename` | An added and a removed key differ only in separators (`NW01` / `NW-01`). Both changes are flagged, with a note naming the other half. | Review hint; held by the CLI unless selected. Apply both to replace the item, or neither. |
 | `KeyCollision` | A key occurs more than once in either snapshot. | **Blocks** the change; fix the source or profile and diff again. |
+
+Flags are not part of the change id. `apply` derives every change's flags again from its content and the change
+set's `priceJumpThresholdPercent`, and refuses a change file whose flags differ, so deleting `"flags"` from
+`changes.json` cannot release a held change. The threshold itself is a visible review setting (it is printed in the
+report); choosing another one means running `diff --price-jump` again.
 
 ## Using the library
 
@@ -225,10 +240,11 @@ See [Reading PDF price lists](#reading-pdf-price-lists) for the workflow.
 | `lineMergeTolerance` | points | `2.0` | Baseline distance within which words form one line. |
 | `columnGap` | points | – | Wider gaps become `\t` in the rebuilt line, so patterns can split on columns. |
 | `regions` | [{ minX, maxX }] | `[]` | Vertical bands read one after another, for pages with price tables side by side. Words outside every band are not read; bands must not overlap. |
-| `row.pattern` | regex | required | Over the whole line. Named groups `code` (required), `name` (alias `desc`), `type`, `series`. |
-| `row.prices` | { group: point } | required | Price groups. A line without at least one parsed price is not an item, so captions that repeat a code are ignored. |
+| `row.pattern` | regex | required | Over the whole line. Named groups `code` (required), `name` (alias `desc`), `type`, `series`; every other named group must be mapped below. The body of `code` also defines what a code looks like (see [two rows on one line](#when-the-layout-fights-back)). |
+| `row.prices` | { group: point } | required | Price groups (named, not numbered). A row whose price cells are all empty is still an item, read without prices and reported, so a "price on request" product is not mistaken for a removed one. |
 | `row.attributes` | { group: attribute } | `{}` | Extra captured groups. |
-| `columns` | [{ name, minX, maxX }] | `[]` | Optional anchors: the words of a matched row whose centre falls in `[minX, maxX)` replace the group with the same name (an empty range clears it). |
+| `row.allowCodesInText` | bool | `false` | Accept code-shaped words inside names and other text fields ("sold with NW 02", or a dimension such as `1600` under four-digit codes). A line is still refused when the text before such a word is a complete row. |
+| `columns` | [{ name, minX, maxX }] | `[]` | Optional anchors: the words of a matched row whose centre falls in `[minX, maxX)` replace the group with the same name (an empty range clears it). Each anchor must be named after a field or a mapped group. |
 | `section` | header rule | – | e.g. series headings; `field` defaults to `series`. |
 | `block` | header rule | – | e.g. a material line; `field` is required (`"attr:Material"`). Reset by each section. |
 | `ignore` | regex[] | `[]` | Footers, URLs, page numbers. |
@@ -375,8 +391,10 @@ flowchart LR
     L --> C{Classify}
     C -->|ignore| X[dropped]
     C -->|section / block| H[header text carried<br/>into following rows]
-    C -->|row + at least one price| I[CatalogItem<br/>with page, line, raw text]
-    C -->|row without price| N[not an item<br/>info: no-prices]
+    C -->|row| I[CatalogItem<br/>with page, line, raw text]
+    C -->|row without price| N[CatalogItem without prices<br/>warning: no-prices]
+    C -->|two rows, glued prices,<br/>bad price| E[nothing read<br/>error]
+    C -->|text starting with a code| W[nothing read<br/>warning: possible-row]
     H -.-> I
 ```
 
@@ -387,8 +405,10 @@ flowchart LR
    Header rules can require a font size, so a 9pt mention of "ARIA SERIES" in body text does not start a series.
 3. **Build items.** Section text, then block text, fill their fields in the following rows, across page breaks,
    until the next header (a section also clears the block). Values captured by the row itself win over carried
-   headers, which win over `defaults`. A matched line needs at least one parsed price to become an item; photo
-   captions and "price on request" rows are reported as `no-prices` (info) and skipped.
+   headers, which win over `defaults`. A row whose price cells are all empty ("price on request") is an item without
+   prices and a `no-prices` warning, as in the tabular readers: dropping it would make the diff report the product
+   as removed. Nothing on a line is ever merged or guessed: a line holding two rows, amounts printed without a gap or
+   an unreadable price is an error and none of it is read, and a text line that starts with a code is a warning.
 
 Pages are parsed one at a time and nothing of a page is kept once its lines are read. On a 300-page, 109 MB
 image-heavy test file, live memory stayed flat at the size of the file itself (which `SourceDocument` holds once to
@@ -416,7 +436,8 @@ Coordinates are PDF points from the bottom-left corner (an A4 page is 595 x 842)
 line merge.
 
 **2. Write the rules** against those lines: a row pattern with a `code` group and price groups, header rules for
-series and material lines (with `minFontSize` where body text could look the same), `ignore` for footers.
+series and material lines (with `minFontSize` where body text could look the same), `ignore` for footers and, once
+`inspect-pdf` has shown them, photo captions.
 
 **3. Check what the profile makes of every line** by passing it to `inspect-pdf`. It uses the profile's pages,
 tolerance, column gap and regions, labels each line and shows the exact fields the reader would store:
@@ -428,13 +449,15 @@ r.4   y= 610.00  size=16.0  section   ARIA SERIES
 r.7   y= 556.00  size= 9.0  item      NW 01 Aria task chair 22.001 23.500 25.250
       -> attr:Brand: Northwind Seating | attr:Material: Fabric | code: NW 01 | name: Aria task chair | price:A: 22001 | price:B: 23500 | price:C: 25250 | series: ARIA
 r.12  y= 603.00  size= 9.0  no-price  NW 23 Cove lounge chair, price on request - - -
+      -> attr:Brand: Northwind Seating | attr:Material: Mesh | code: NW 23 | name: Cove lounge chair, price on request | series: COVE
+      !! WARNING no-prices: 'NW 23' has no price; it is read without prices, which the diff flags. If the row does show prices, check the price groups or anchors.
 ...
-Lines by label: text 10, ignored 2, section 3, block 4, item 12, no-price 1, skipped 1
+Lines by label: text 9, ignored 3, section 3, block 4, item 12, no-price 1, skipped 1
 ```
 
-Labels are `text`, `ignored`, `section`, `block`, `item`, `no-price`, `skipped` (a `skip` rule matched the code)
-and `rejected` (an error, printed under the line with `!!`). The inspection and the reader share one code path, so
-what is shown is what `read` produces.
+Labels are `text`, `ignored`, `section`, `block`, `item`, `no-price` (an item without prices), `skipped` (a `skip`
+rule matched the code) and `rejected` (nothing read). Errors and warnings are printed under their line with `!!`.
+The inspection and the reader share one code path, so what is shown is what `read` produces.
 
 **4. Read**: `catalog-engine read samples/northwind-pricelist.pdf --profile samples/profiles/northwind-pdf.json -o demo/2026-pdf.json`.
 
@@ -445,33 +468,67 @@ what is shown is what `read` produces.
   replace the group of the same name. A row can even take every field from anchors and use the pattern only to
   recognise rows (`"pattern": "^NW \\d{2}\\b"`). `columnGap` is the lighter alternative: wide gaps become `\t`, so the
   pattern can split on tabs.
-- **Two price tables side by side.** One visual line then holds a row of each table, and a lazy pattern will
-  swallow the right-hand row into the left-hand description. Declare `regions`, for example
-  `[{ "minX": 0, "maxX": 297.5 }, { "minX": 297.5, "maxX": 595 }]`: the left band is read top to bottom, then the
-  right band, each with its own headers.
-- **Captions and repeated codes.** Make price groups specific (`[\d.]+,\d{2}` rather than `\S+`) so a caption
-  such as "NW 01 NW 02" cannot pass a code off as a price. A code that appears twice with prices is reported as
-  `duplicate-key`, never merged.
+- **Two price tables side by side.** One visual line then holds a row of each table. Read as one row, the
+  right-hand row would vanish into the left-hand description, so the reader refuses such a line: every code on it
+  gets a `multiple-rows-in-line` error and nothing on it is read. A second row is recognised when:
+  - `row.pattern` matches again after the first match, or, with `columns`, in words left or right of every anchor;
+  - a word that no field reads looks like a code, meaning it matches the body of the `code` group (before or after
+    the match, or inside it but outside every capture and anchor, as with a pattern ending in `.*`);
+  - a word inside the name, type, series or an attribute looks like a code;
+  - the text up to a word of the name (or another text field) is a complete row with at least two price cells, which
+    catches a right-hand row whose code has another shape (`NW-51`) or that has no code at all.
+
+  Declare `regions`, for example `[{ "minX": 0, "maxX": 297.5 }, { "minX": 297.5, "maxX": 595 }]`: the left band is
+  read top to bottom, then the right band, each with its own headers. Because the code group doubles as the
+  definition of a code, keep it specific (`NW[- ]\d{2}` rather than `\S+`): a group that matches ordinary words
+  rejects every row whose name contains one. Where names really contain codes (numeric codes next to dimensions such
+  as `1001 Desk 1600 mm`, or "sold with NW 02"), set `row.allowCodesInText`: a code-shaped word in a text field is
+  then accepted unless the text before it is a complete row. Likewise keep price groups specific (`[\d.]+,\d{2}`
+  rather than `[\d.,]+`): a name holding as many price-shaped numbers as a row has prices reads as a complete row.
+- **Captions and repeated codes.** Make the price cells required (`[\d.]+,\d{2}|-` rather than optional groups)
+  so a caption such as "NW 01 Aria" is not a row. Lines that start with a code but do not match `row.pattern` are
+  reported as `possible-row` warnings; once checked, add them to `ignore` (the sample profile does this for its
+  photo captions). A code that appears twice with prices is reported as `duplicate-key`, never merged.
+- **Cells printed without a gap.** When two price cells nearly touch, the PDF yields one word ("1.250,001.300,00").
+  Any word made of two or more well-formed amounts of one kind is a `glued-prices` error, on a row or on a line the
+  pattern did not match, so the row is never dropped as plain text or read with shifted columns. Amounts count with
+  two decimals or as whole amounts with thousands groups (`1.2501.300`), and with a currency sign or `TL` before or
+  after each (`1.250,00₺1.300,00₺`).
 
 ### What the PDF reader reports
 
 | Code | Severity | When |
 |---|---|---|
-| `no-prices` | info | A line matched `row.pattern` but has no price (captions, "on request"); not an item. |
+| `no-prices` | warning | A row whose price cells are all empty ("on request"). It is an item without prices, which the diff flags. |
 | `skipped` | info | A row whose raw code matches a `skip` pattern; its prices are not even parsed. |
 | `invalid-price` | error | A price group holds text that is not a valid amount (e.g. `1,3900.00`), or two groups give one price point different amounts. The row is left out. |
 | `currency-mismatch` | error | A price carries a currency marker (`$`, `TL`, `EUR`...) other than the profile's. The row is left out. |
-| `missing-code` | error | A priced row has no code (usually an anchor in the wrong place). |
-| `layout-mismatch` | error | No item rows at all, or `pages` selects no page. An empty snapshot would otherwise diff as "everything removed". |
+| `multiple-rows-in-line` | error | One line holds more than one row; one error per row on the line (keyed when the row's code is known), nothing on it is read. Use `regions`, a more specific `code` or price group, or `row.allowCodesInText`. |
+| `glued-prices` | error | A word made of several amounts printed without a gap (`1.250,001.300,00`); nothing on the line is read. |
+| `missing-code` | error / warning | A row with a price but no code (error), or with neither (warning); usually an anchor in the wrong place. |
+| `possible-row` | warning | A line that starts with a code but does not match `row.pattern` (a caption, or a row whose layout changed). Add it to `ignore` once checked. |
+| `layout-mismatch` | error | No item rows at all, no row with a price, or `pages` selects no page. Either snapshot would otherwise diff as "everything removed". |
 | `layout-mismatch` | warning | `pages` reaches beyond the last page; the existing pages are read. |
 | `duplicate-key` | error | The same key on two rows (from the shared snapshot builder). |
 
+Every problem tied to a row carries the row's key (`Problem.Key`) when it has a usable code, so a rejected row can be
+traced to the product it would have changed.
+
 A file that is not a readable PDF, an invalid profile and a pattern that runs into the one-second regex timeout
-are exceptions (`read` exits with 2) rather than problems.
+are exceptions (`read` exits with 2) rather than problems. Profile validation also rejects names that nothing would
+read: a numbered group in `row.prices` or `row.attributes`, an anchor named after no field or mapped group (a typo
+such as `dsc`), and a named group in `row.pattern` that is neither a field, mapped, nor back-referenced.
 
 ### Limitations
 
 - Text must be in the PDF: scanned price lists need OCR first.
+- A name or note that legitimately mentions another code ("sold with NW 02") is refused as `multiple-rows-in-line`
+  unless the profile sets `row.allowCodesInText`. With that switch, and in rows with a single price cell, a
+  right-hand row is only caught by its code or by the anchors: a second row inside a name, with no code-shaped word
+  and with a one-price layout (`NW 01 Aria 1.250 Armrest kit 120`), looks exactly like a name containing a number
+  (`NW 01 Desk 1600 mm 1.250`). Use `regions` for side-by-side tables. Inline options for the code shape are taken
+  from the start of `row.pattern` only (`(?i)^...`), and a `code` group with a back-reference to another group is a
+  profile error.
 - Only horizontal text is read; rotated words (stamps, vertical labels) are dropped.
 - Header text is carried only from pages that are read: with `"pages": "5-7"`, a series heading on page 4 is not
   known on page 5.
@@ -491,10 +548,12 @@ The reasoning is in [docs/DESIGN.md](docs/DESIGN.md). In short:
 - **`decimal`, never `double`**, with strict thousands-group validation, because a mis-read column usually shows
   up as a malformed number.
 - **Deterministic diff ids** (hash of key, field, old and new value) so a selection survives a re-run and an
-  edited change file is rejected.
+  edited change file is rejected; review flags are re-derived at apply time rather than trusted from the file.
 - **Optimistic concurrency twice**: field-level expectations checked by the engine, compare-and-swap of whole
   item states inside the target.
-- **Rollback from recorded state**, not from the change file, so it is exact even after a forced apply.
+- **Rollback from recorded state**, not from the change file, so it is exact even after a forced apply. The journal
+  also records the catalog's source file list before and after each operation, so a rollback restores it, and
+  rolling back a rollback puts the original entry back in effect (it can then be rolled back again).
 
 ## Local package feed
 
@@ -514,6 +573,9 @@ In the consuming solution, add the folder as a package source (for example in it
 ```
 
 and reference `CatalogEngine.Core` / `CatalogEngine.Readers` version `0.1.0`.
+
+Release builds set `ContinuousIntegrationBuild`, so source and `.pdb` paths inside the packed DLLs are `/_/...`
+rather than the packing machine's directories.
 
 NuGet caches a package by id and version. After re-packing the same version, clear the cached copy
 (`dotnet nuget locals global-packages --clear`) or, better, bump `<Version>` in `Directory.Build.props`.

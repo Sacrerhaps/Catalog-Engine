@@ -29,6 +29,7 @@ public class CatalogDifferTests
         var removed = Assert.Single(changes.Removed);
         Assert.Equal("NW 20", removed.Key);
         Assert.Equal(210m, removed.Item!.Prices["List"]);
+        Assert.Equal(ChangeFlags.Removed, removed.Flags);
 
         var changed = Assert.Single(changes.Changed);
         Assert.Equal(("NW 01", "price:List", "310", "325"), (changed.Key, changed.Field, changed.Old, changed.New));
@@ -36,7 +37,7 @@ public class CatalogDifferTests
         Assert.Equal(4.84m, changed.DeltaPercent);
 
         Assert.Equal(1, changes.UnchangedCount);
-        Assert.Equal(new ChangeSummary(1, 1, 1, 1, 1, 0, 0), changes.Summary);
+        Assert.Equal(new ChangeSummary(1, 1, 1, 1, 1, 1, 0), changes.Summary);
         Assert.Equal(Catalog.Epoch, changes.CreatedUtc);
         Assert.Equal(3, changes.Old.ItemCount);
         Assert.Equal("northwind-test", changes.New.ProfileName);
@@ -189,14 +190,14 @@ public class CatalogDifferTests
 
         var removed = changes["NW01"];
         var added = changes["NW 01"];
-        Assert.Equal((ChangeKind.Removed, ChangeFlags.LikelyRename), (removed.Kind, removed.Flags));
+        Assert.Equal((ChangeKind.Removed, ChangeFlags.Removed | ChangeFlags.LikelyRename), (removed.Kind, removed.Flags));
         Assert.Equal((ChangeKind.Added, ChangeFlags.LikelyRename), (added.Kind, added.Flags));
         Assert.Contains("'NW-01'", removed.Note, StringComparison.Ordinal);
         Assert.Contains("'NW01'", added.Note, StringComparison.Ordinal);
         Assert.False(added.IsBlocked);
 
         // Unrelated additions and removals are not paired.
-        Assert.Equal(ChangeFlags.None, changes["NW 03"].Flags);
+        Assert.Equal(ChangeFlags.Removed, changes["NW 03"].Flags);
         Assert.Equal(ChangeFlags.None, changes["NW 04"].Flags);
         Assert.Null(changes["NW 03"].Note);
     }
@@ -209,7 +210,7 @@ public class CatalogDifferTests
             Catalog.Snapshot(Catalog.Item("NW-01A", 0m))).Changes.ToDictionary(c => c.Key);
 
         Assert.Equal(ChangeFlags.LikelyRename | ChangeFlags.SuspiciousZero, changes["NW 01A"].Flags);
-        Assert.Equal(ChangeFlags.LikelyRename, changes["NW 01 A"].Flags);
+        Assert.Equal(ChangeFlags.Removed | ChangeFlags.LikelyRename, changes["NW 01 A"].Flags);
     }
 
     [Fact]

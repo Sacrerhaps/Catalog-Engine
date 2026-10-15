@@ -13,6 +13,12 @@ public sealed record ApplyOptions
     /// an item that already exists or changing one that no longer exists, are never forced.
     /// </summary>
     public bool Force { get; init; }
+
+    /// <summary>
+    /// Apply a change set even though a snapshot it was computed from carried read errors
+    /// (<see cref="SnapshotInfo.ReadErrors"/>). Off by default.
+    /// </summary>
+    public bool AllowSnapshotErrors { get; init; }
 }
 
 /// <summary>Applies selected changes to a target and rolls journaled operations back.</summary>
@@ -34,17 +40,64 @@ public sealed class ChangeApplier
     /// Applies the changes with the given ids (all non-blocked changes when <paramref name="selectedIds"/> is null)
     /// and returns the journal entry that was written.
     /// </summary>
-    /// <exception cref="CatalogEngineException">Unknown, blocked, edited or duplicate changes; nothing to apply.</exception>
+    /// <exception cref="CatalogEngineException">
+    /// Unknown, blocked, edited or duplicate changes; part of a currency change; read errors in the diffed snapshots;
+    /// nothing to apply.
+    /// </exception>
     /// <exception cref="ApplyConflictException">The target diverged from the change set.</exception>
     public JournalEntry Apply(ITarget target, ChangeSet changeSet, IEnumerable<string>? selectedIds, string actor, ApplyOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(changeSet);
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
+        options ??= ApplyOptions.Default;
+
+        Verify(changeSet);
+        if (!options.AllowSnapshotErrors)
+        {
+            ReadErrors.ThrowIfAny("apply", changeSet.Old.ReadErrors, changeSet.New.ReadErrors);
+        }
 
         var selected = Select(changeSet, selectedIds);
+        EnsureCurrencyChangesAreWhole(changeSet, selected);
         Validate(selected);
-        return Execute(target, selected, actor, JournalOperation.Apply, reverts: null, changeSet.New.SourceFiles, options ?? ApplyOptions.Default);
+        var added = changeSet.New.SourceFiles;
+        return Execute(target, selected, actor, JournalOperation.Apply, reverts: null, added, before => TransitionWriter.MergeSourceFiles(before, added), options);
+    }
+
+    /// <summary>
+    /// Checks that a change file still says what the diff wrote: every id matches its change's content and every
+    /// change carries exactly the review flags its content calls for (under the file's own price jump threshold).
+    /// The CLI decides what to hold back from those flags, so flags removed from the file must not release a change.
+    /// </summary>
+    /// <exception cref="CatalogEngineException">The change set was edited after the diff, or is malformed.</exception>
+    public static void Verify(ChangeSet changeSet)
+    {
+        ArgumentNullException.ThrowIfNull(changeSet);
+        if (changeSet.PriceJumpThresholdPercent < 0)
+        {
+            throw new CatalogEngineException($"The change set's price jump threshold ({changeSet.PriceJumpThresholdPercent}) is negative; re-run the diff.");
+        }
+
+        var currencyKeys = ChangeFlagRules.KeysWithCurrencyChange(changeSet.Changes);
+        var renameKeys = ChangeFlagRules.KeysWithLikelyRename(changeSet.Changes);
+        foreach (var change in changeSet.Changes)
+        {
+            if (!string.Equals(change.ComputeId(), change.Id, StringComparison.Ordinal))
+            {
+                throw new CatalogEngineException(
+                    $"Change '{change.Id}' ({change.Key} {change.Field}) does not match its content; the change file was edited after the diff. Re-run the diff.");
+            }
+
+            var expected = ChangeFlagRules.Expected(change, changeSet.PriceJumpThresholdPercent, currencyKeys, renameKeys)
+                ?? throw new CatalogEngineException($"Change '{change.Id}' is malformed ({change.Kind} on '{change.Field}': '{change.Old}' -> '{change.New}').");
+            if (expected != change.Flags)
+            {
+                throw new CatalogEngineException(
+                    $"Change '{change.Id}' ({change.Key} {change.Field}) is flagged '{change.Flags}' but its content calls for '{expected}'; "
+                    + "the change file was edited after the diff or written by an older version. Re-run the diff.");
+            }
+        }
     }
 
     /// <summary>
@@ -61,7 +114,7 @@ public sealed class ChangeApplier
         var journal = target.GetJournal();
         var entry = journal.FirstOrDefault(e => e.Id == journalId)
             ?? throw new CatalogEngineException($"Journal entry '{journalId}' was not found.");
-        var reverter = journal.FirstOrDefault(e => e.Reverts == journalId);
+        var reverter = JournalHistory.FindActiveRollback(journal, journalId);
         if (reverter is not null)
         {
             throw new CatalogEngineException($"Journal entry '{journalId}' was already rolled back by '{reverter.Id}'.");
@@ -74,7 +127,7 @@ public sealed class ChangeApplier
                 ?? throw new CatalogEngineException($"Journal entry '{journalId}' has no recorded state for '{change.Key}'.")))
             .ToList();
 
-        return Execute(target, inverse, actor, JournalOperation.Rollback, journalId, entry.SourceFiles, options ?? ApplyOptions.Default);
+        return Execute(target, inverse, actor, JournalOperation.Rollback, journalId, entry.SourceFiles, before => Revert(before, entry), options ?? ApplyOptions.Default);
     }
 
     /// <summary>Dry run: the conflicts the given changes would hit against <paramref name="current"/>.</summary>
@@ -92,13 +145,17 @@ public sealed class ChangeApplier
         JournalOperation operation,
         string? reverts,
         IReadOnlyList<SourceFile> sourceFiles,
+        Func<IReadOnlyList<SourceFile>, IReadOnlyList<SourceFile>> catalogSourceFiles,
         ApplyOptions options)
     {
         var verb = operation == JournalOperation.Apply ? "apply" : "roll back";
         IReadOnlyDictionary<string, CatalogItem> current;
+        IReadOnlyList<SourceFile> sourceFilesBefore;
         try
         {
-            current = target.GetSnapshot().ToDictionary();
+            var snapshot = target.GetSnapshot();
+            current = snapshot.ToDictionary();
+            sourceFilesBefore = snapshot.SourceFiles;
         }
         catch (CatalogEngineException ex)
         {
@@ -129,6 +186,8 @@ public sealed class ChangeApplier
             Reverts = reverts,
             Forced = conflicts.Count > 0,
             SourceFiles = sourceFiles,
+            CatalogSourceFilesBefore = sourceFilesBefore,
+            CatalogSourceFilesAfter = catalogSourceFiles(sourceFilesBefore),
             Changes = changes,
             Items = before
                 .OrderBy(b => b.Key, StringComparer.Ordinal)
@@ -174,16 +233,41 @@ public sealed class ChangeApplier
         return selected;
     }
 
+    /// <summary>
+    /// A currency change and the price changes of the same item are one unit: applying only some of them would leave
+    /// old amounts labelled with the new currency (or new amounts with the old one).
+    /// </summary>
+    private static void EnsureCurrencyChangesAreWhole(ChangeSet changeSet, IReadOnlyList<Change> selected)
+    {
+        var selectedIds = selected.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        var problems = new List<string>();
+        foreach (var currency in changeSet.Changes.Where(c => c.Kind == ChangeKind.Changed && !c.IsBlocked && c.Field == ItemField.Currency))
+        {
+            var unit = changeSet.Changes
+                .Where(c => c.Kind == ChangeKind.Changed && !c.IsBlocked && c.Key == currency.Key
+                    && (c.Field == ItemField.Currency || ItemField.IsPrice(c.Field, out _)))
+                .ToList();
+            var missing = unit.Where(c => !selectedIds.Contains(c.Id)).ToList();
+            if (missing.Count > 0 && missing.Count < unit.Count)
+            {
+                problems.Add(
+                    $"{currency.Key} ({currency.Old} -> {currency.New}) also needs "
+                    + string.Join(", ", missing.Select(c => $"{c.Id} ({c.Field})")));
+            }
+        }
+
+        if (problems.Count > 0)
+        {
+            throw new CatalogEngineException(
+                "Refusing to apply part of a currency change: a currency change and the price changes of the same item are applied together or not at all."
+                + Environment.NewLine + string.Join(Environment.NewLine, problems.Select(p => "  - " + p)));
+        }
+    }
+
     private static void Validate(IReadOnlyList<Change> changes)
     {
         foreach (var change in changes)
         {
-            if (!string.Equals(change.ComputeId(), change.Id, StringComparison.Ordinal))
-            {
-                throw new CatalogEngineException(
-                    $"Change '{change.Id}' ({change.Key} {change.Field}) does not match its content; the change file was edited after the diff. Re-run the diff.");
-            }
-
             var structurallyValid = change.Kind switch
             {
                 ChangeKind.Added or ChangeKind.Removed => change.IsItemLevel && change.Item?.Key == change.Key,
@@ -261,6 +345,12 @@ public sealed class ChangeApplier
             transition.Before is null ? null : ItemField.Read(transition.Before, change.Field),
             transition.Before?.Source),
     };
+
+    /// <summary>The catalog's source file list with <paramref name="entry"/>'s effect on it undone.</summary>
+    private static IReadOnlyList<SourceFile> Revert(IReadOnlyList<SourceFile> current, JournalEntry entry) =>
+        entry.CatalogSourceFilesBefore is { } before && entry.CatalogSourceFilesAfter is { } after
+            ? TransitionWriter.ApplySourceFileDelta(current, removed: TransitionWriter.Except(after, before), added: TransitionWriter.Except(before, after))
+            : current; // Older entry without a recorded list: leave the list as it is rather than guess.
 
     private static string NewJournalId(DateTimeOffset now) =>
         now.UtcDateTime.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture)

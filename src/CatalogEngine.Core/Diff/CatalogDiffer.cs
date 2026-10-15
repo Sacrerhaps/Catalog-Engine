@@ -5,6 +5,10 @@ public static class CatalogDiffer
 {
     private static readonly string[] FixedFields = [ItemField.Code, ItemField.Series, ItemField.Name, ItemField.Type, ItemField.Currency];
 
+    /// <exception cref="CatalogEngineException">
+    /// A snapshot carries read errors (see <see cref="CatalogSnapshot.IsBlockingError"/>) and
+    /// <see cref="DiffOptions.AllowSnapshotErrors"/> is not set.
+    /// </exception>
     public static ChangeSet Compare(CatalogSnapshot oldSnapshot, CatalogSnapshot newSnapshot, DiffOptions? options = null, TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(oldSnapshot);
@@ -13,6 +17,11 @@ public static class CatalogDiffer
         if (options.PriceJumpThresholdPercent < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(options), "The price jump threshold must not be negative.");
+        }
+
+        if (!options.AllowSnapshotErrors)
+        {
+            ReadErrors.ThrowIfAny("diff", oldSnapshot.FindBlockingErrors(), newSnapshot.FindBlockingErrors());
         }
 
         var oldByKey = GroupByKey(oldSnapshot);
@@ -35,12 +44,12 @@ public static class CatalogDiffer
             else if (before.Count == 0)
             {
                 var rename = renames.GetValueOrDefault(key);
-                changes.Add(Change.Added(after[0], FlagsForNewItem(after[0]) | RenameFlag(rename), RenameNote(rename, "removed")));
+                changes.Add(Change.Added(after[0], ChangeFlagRules.ForAddedItem(after[0]) | RenameFlag(rename), RenameNote(rename, "removed")));
             }
             else if (after.Count == 0)
             {
                 var rename = renames.GetValueOrDefault(key);
-                changes.Add(Change.Removed(before[0], RenameFlag(rename), RenameNote(rename, "added")));
+                changes.Add(Change.Removed(before[0], ChangeFlags.Removed | RenameFlag(rename), RenameNote(rename, "added")));
             }
             else
             {
@@ -82,6 +91,13 @@ public static class CatalogDiffer
             .Concat(before.Attributes.Keys.Union(after.Attributes.Keys).Order(StringComparer.Ordinal).Select(ItemField.Attribute))
             .Concat(before.Prices.Keys.Union(after.Prices.Keys).Order(StringComparer.Ordinal).Select(ItemField.Price));
 
+        // A currency change and the item's price changes form one unit: all flagged CurrencyChanged, applied
+        // together, and never compared as amounts (22,001 TRY -> 650 USD is not a 97% drop).
+        var currencyChanged = !string.Equals(before.Currency, after.Currency, StringComparison.Ordinal);
+        var priceChanges = before.Prices.Keys.Union(after.Prices.Keys)
+            .Select(ItemField.Price)
+            .Count(f => !string.Equals(ItemField.Read(before, f), ItemField.Read(after, f), StringComparison.Ordinal));
+
         var changes = new List<Change>();
         foreach (var field in fields)
         {
@@ -92,8 +108,18 @@ public static class CatalogDiffer
                 continue;
             }
 
+            if (field == ItemField.Currency)
+            {
+                changes.Add(Change.FieldChanged(after.Key, field, oldValue, newValue, after.Source, ChangeFlags.CurrencyChanged, CurrencyNote(oldValue, newValue, priceChanges)));
+                continue;
+            }
+
             var flags = ItemField.IsPrice(field, out var point)
-                ? FlagsForPriceChange(before.Prices.TryGetValue(point, out var o) ? o : null, after.Prices.TryGetValue(point, out var n) ? n : null, options)
+                ? ChangeFlagRules.ForPriceChange(
+                    before.Prices.TryGetValue(point, out var o) ? o : null,
+                    after.Prices.TryGetValue(point, out var n) ? n : null,
+                    options.PriceJumpThresholdPercent,
+                    currencyChanged)
                 : ChangeFlags.None;
             changes.Add(Change.FieldChanged(after.Key, field, oldValue, newValue, after.Source, flags));
         }
@@ -110,16 +136,14 @@ public static class CatalogDiffer
         Dictionary<string, List<CatalogItem>> oldByKey,
         Dictionary<string, List<CatalogItem>> newByKey)
     {
-        static string Compact(string key) => key.Replace(" ", string.Empty, StringComparison.Ordinal);
-
         var removed = oldByKey
             .Where(p => p.Value.Count == 1 && !newByKey.ContainsKey(p.Key))
-            .ToLookup(p => Compact(p.Key), p => p.Value[0], StringComparer.Ordinal);
+            .ToLookup(p => ChangeFlagRules.WithoutSeparators(p.Key), p => p.Value[0], StringComparer.Ordinal);
 
         var pairs = new Dictionary<string, List<CatalogItem>>(StringComparer.Ordinal);
         foreach (var (key, items) in newByKey.Where(p => p.Value.Count == 1 && !oldByKey.ContainsKey(p.Key)))
         {
-            foreach (var counterpart in removed[Compact(key)])
+            foreach (var counterpart in removed[ChangeFlagRules.WithoutSeparators(key)])
             {
                 pairs.TryAdd(key, []);
                 pairs[key].Add(counterpart);
@@ -145,41 +169,10 @@ public static class CatalogDiffer
         return $"Differs from the {otherSide} {codes} only in separators: probably the same product with a reformatted code. Review both changes together; applying only one leaves a duplicate or deletes the product.";
     }
 
-    private static ChangeFlags FlagsForNewItem(CatalogItem item)
-    {
-        var flags = ChangeFlags.None;
-        if (item.Prices.Count == 0)
-        {
-            flags |= ChangeFlags.PriceMissing;
-        }
-
-        if (item.Prices.Values.Any(p => p == 0))
-        {
-            flags |= ChangeFlags.SuspiciousZero;
-        }
-
-        return flags;
-    }
-
-    private static ChangeFlags FlagsForPriceChange(decimal? oldPrice, decimal? newPrice, DiffOptions options)
-    {
-        if (newPrice is null)
-        {
-            return oldPrice is null ? ChangeFlags.None : ChangeFlags.PriceMissing;
-        }
-
-        var flags = newPrice == 0 ? ChangeFlags.SuspiciousZero : ChangeFlags.None;
-        if (oldPrice is { } previous && previous != 0)
-        {
-            var percent = Math.Abs((newPrice.Value - previous) / previous * 100m);
-            if (percent > options.PriceJumpThresholdPercent)
-            {
-                flags |= ChangeFlags.PriceJump;
-            }
-        }
-
-        return flags;
-    }
+    private static string CurrencyNote(string? oldCurrency, string? newCurrency, int priceChanges) =>
+        priceChanges == 0
+            ? $"Prices are not converted: the same amounts would be read as {newCurrency} instead of {oldCurrency}."
+            : $"Prices are not converted: this change and the item's {priceChanges} price change(s) are applied together or not at all.";
 
     private static Change Collision(string key, IReadOnlyList<CatalogItem> before, IReadOnlyList<CatalogItem> after)
     {

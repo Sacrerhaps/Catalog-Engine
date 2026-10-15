@@ -47,11 +47,11 @@ public sealed class PdfSampleTests : IDisposable
 
         Assert.False(result.HasErrors);
         Assert.Equal(
-            ["NW 01", "NW 02", "NW 03", "NW 04", "NW 05", "NW 10", "NW 11", "NW 12", "NW 13", "NW 20", "NW 21", "NW 22"],
+            ["NW 01", "NW 02", "NW 03", "NW 04", "NW 05", "NW 10", "NW 11", "NW 12", "NW 13", "NW 20", "NW 21", "NW 22", "NW 23"],
             result.Snapshot.Items.Select(i => i.Key));
         Assert.Equal(
-            [(ProblemCodes.NoPrices, "NW 23"), (ProblemCodes.Skipped, "NW 99")],
-            result.Problems.Select(p => (p.Code, p.Source!.RawText![..5])));
+            [(ProblemSeverity.Warning, ProblemCodes.NoPrices, "NW 23"), (ProblemSeverity.Info, ProblemCodes.Skipped, "NW 99")],
+            result.Problems.Select(p => (p.Severity, p.Code, p.Source!.RawText![..5])));
 
         var item = (string key) => Assert.Single(result.Snapshot.Items, i => i.Key == key);
         Assert.Equal(("ARIA", "Leather", 34200m, 35990m), (item("NW 05").Series, item("NW 05").Attributes["Material"], item("NW 05").Prices["A"], item("NW 05").Prices["B"]));
@@ -60,6 +60,10 @@ public sealed class PdfSampleTests : IDisposable
         // The Bora series and its fabric block run across the page break.
         Assert.Equal(("BORA", "Fabric", 2), (item("NW 12").Series, item("NW 12").Attributes["Material"], item("NW 12").Source.Page));
         Assert.Equal(8990.50m, item("NW 22").Prices["A"]);
+
+        // "Price on request" is kept as an item without prices, so a diff cannot mistake it for a removed product.
+        Assert.Equal(("Cove lounge chair, price on request", "COVE"), (item("NW 23").Name, item("NW 23").Series));
+        Assert.Empty(item("NW 23").Prices);
         Assert.All(result.Snapshot.Items, i => Assert.Equal(("TRY", "Northwind Seating"), (i.Currency, i.Attributes["Brand"])));
     }
 
@@ -73,7 +77,7 @@ public sealed class PdfSampleTests : IDisposable
         Assert.Equal(CliApp.Success, CliApp.Run(["inspect-pdf", SamplePdf, "--profile", SampleProfile], stdout, TextWriter.Null));
         Assert.Equal(CliApp.Success, CliApp.Run(["read", SamplePdf, "--profile", SampleProfile, "-o", output], stdout, TextWriter.Null));
 
-        Assert.Contains("Lines by label: text 10, ignored 2, section 3, block 4, item 12, no-price 1, skipped 1", stdout.ToString(), StringComparison.Ordinal);
-        Assert.Equal(12, CatalogJson.ReadSnapshot(output).Items.Count);
+        Assert.Contains("Lines by label: text 9, ignored 3, section 3, block 4, item 12, no-price 1, skipped 1", stdout.ToString(), StringComparison.Ordinal);
+        Assert.Equal(13, CatalogJson.ReadSnapshot(output).Items.Count);
     }
 }

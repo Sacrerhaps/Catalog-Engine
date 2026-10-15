@@ -44,7 +44,7 @@ public sealed class CliTests : IDisposable
 
         var written = Run("diff", oldPath, newPath, "--price-jump", "50", "-o", _temp.File("report.md"), "--changes", _temp.File("changes.json"));
         Assert.Equal(0, written.Code);
-        Assert.Contains("1 added, 1 removed, 1 changed (1 field changes), 0 unchanged, 0 flagged, 0 blocked.", written.Out, StringComparison.Ordinal);
+        Assert.Contains("1 added, 1 removed, 1 changed (1 field changes), 0 unchanged, 1 flagged, 0 blocked.", written.Out, StringComparison.Ordinal);
         Assert.DoesNotContain("PriceJump", File.ReadAllText(_temp.File("report.md")), StringComparison.Ordinal);
         Assert.Equal(50m, CatalogJson.ReadChangeSet(_temp.File("changes.json")).PriceJumpThresholdPercent);
     }
@@ -111,12 +111,15 @@ public sealed class CliTests : IDisposable
         Run("init", targetDir, "--from", Write("old.json", Old()));
         Run("diff", Path.Combine(targetDir, "catalog.json"), Write("new.json", New()), "--changes", _temp.File("changes.json"), "-o", _temp.File("r.md"));
         var jump = CatalogJson.ReadChangeSet(_temp.File("changes.json")).Changes.Single(c => c.Flags == ChangeFlags.PriceJump);
+        var removal = CatalogJson.ReadChangeSet(_temp.File("changes.json")).Changes.Single(c => c.Flags == ChangeFlags.Removed);
 
         var first = Run("apply", _temp.File("changes.json"), "--target", targetDir);
         Assert.Equal(0, first.Code);
-        Assert.Contains("Applied 2 change(s)", first.Out, StringComparison.Ordinal);
+        Assert.Contains("Applied 1 change(s)", first.Out, StringComparison.Ordinal);
         Assert.Contains($"Held for review (PriceJump): {jump.Id} NW 01 price:List", first.Out, StringComparison.Ordinal);
+        Assert.Contains($"Held for review (Removed): {removal.Id} NW 20 item", first.Out, StringComparison.Ordinal);
         Assert.Equal(310m, new JsonFileTarget(targetDir).GetSnapshot().ToDictionary()["NW 01"].Prices["List"]);
+        Assert.True(new JsonFileTarget(targetDir).GetSnapshot().ToDictionary().ContainsKey("NW 20"));
 
         Run("diff", Path.Combine(targetDir, "catalog.json"), _temp.File("new.json"), "--changes", _temp.File("rest.json"), "-o", _temp.File("r2.md"));
         var onlyFlagged = Run("apply", _temp.File("rest.json"), "--target", targetDir);

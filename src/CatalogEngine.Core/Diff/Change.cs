@@ -19,12 +19,16 @@ public enum ChangeKind
 }
 
 /// <summary>Review hints. They never change what a change does, except <see cref="KeyCollision"/>, which blocks it.</summary>
+/// <remarks>
+/// Flags are derived from a change's content and the change set's price jump threshold only, so the applier can
+/// derive them again and refuse a change file whose flags were edited.
+/// </remarks>
 [Flags]
 public enum ChangeFlags
 {
     None = 0,
 
-    /// <summary>A price moved by more than the configured threshold (percent, either direction).</summary>
+    /// <summary>A price moved by more than the configured threshold (percent, either direction, same currency).</summary>
     PriceJump = 1,
 
     /// <summary>A price point disappeared, or an added item has no price at all.</summary>
@@ -37,10 +41,22 @@ public enum ChangeFlags
     KeyCollision = 8,
 
     /// <summary>
+    /// The item's currency changes. Set on the currency change and on every price change of the same item: they are
+    /// one unit (applied together or not at all), and their prices are not compared as amounts.
+    /// </summary>
+    CurrencyChanged = 16,
+
+    /// <summary>
+    /// The item is missing from the new snapshot. A reader that skips a row (blank code, price on request, a rejected
+    /// price) produces exactly this, so a removal is never applied without review.
+    /// </summary>
+    Removed = 32,
+
+    /// <summary>
     /// An added and a removed item whose keys differ only in separators ("NW01" and "NW 01"): probably one product
     /// whose code was reformatted. Keys stay strict, so applying both would replace the item; review them together.
     /// </summary>
-    LikelyRename = 16,
+    LikelyRename = 64,
 }
 
 /// <summary>
@@ -78,10 +94,13 @@ public sealed record Change
 
     public string? Note { get; init; }
 
-    /// <summary>New minus old, for price changes where both values exist.</summary>
+    /// <summary>
+    /// New minus old, for price changes where both values exist in the same currency (null when the item's currency
+    /// changes: 22,001 TRY and 650 USD cannot be subtracted).
+    /// </summary>
     public decimal? Delta => TryGetPrices(out var oldPrice, out var newPrice) ? newPrice - oldPrice : null;
 
-    /// <summary>Relative price change in percent, rounded to two decimals; null when the old price is zero.</summary>
+    /// <summary>Relative price change in percent, rounded to two decimals; null when the old price is zero or the currency changes.</summary>
     public decimal? DeltaPercent =>
         TryGetPrices(out var oldPrice, out var newPrice) && oldPrice != 0
             ? Math.Round((newPrice - oldPrice) / oldPrice * 100m, 2, MidpointRounding.AwayFromZero)
@@ -92,6 +111,10 @@ public sealed record Change
 
     [JsonIgnore]
     public bool IsItemLevel => Field == ItemField.Item;
+
+    /// <summary>A blocked change describing a key collision (no single item to add, remove or change).</summary>
+    [JsonIgnore]
+    internal bool IsCollisionShaped => IsItemLevel && (Kind == ChangeKind.Changed || Item is null);
 
     public static Change Added(CatalogItem item, ChangeFlags flags = ChangeFlags.None, string? note = null)
     {
@@ -189,6 +212,7 @@ public sealed record Change
         oldPrice = 0;
         newPrice = 0;
         return Kind == ChangeKind.Changed
+            && !Flags.HasFlag(ChangeFlags.CurrencyChanged)
             && ItemField.IsPrice(Field, out _)
             && decimal.TryParse(Old, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out oldPrice)
             && decimal.TryParse(New, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out newPrice);

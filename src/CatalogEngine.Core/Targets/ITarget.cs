@@ -10,7 +10,10 @@ namespace CatalogEngine.Targets;
 /// Implementations should persist the changes and the journal entry in one unit of work (one database transaction)
 /// and should verify, inside that unit of work, that every <see cref="ItemTransition.Before"/> still matches the
 /// stored item; otherwise throw <see cref="TargetConcurrencyException"/>. A target may apply either the field-level
-/// <c>changes</c> or the complete <see cref="ItemTransition.After"/> states, whichever suits its storage.
+/// <c>changes</c> or the complete <see cref="ItemTransition.After"/> states, whichever suits its storage. If it keeps
+/// the catalog's source file list, it updates the list by the entry's difference from
+/// <see cref="JournalEntry.CatalogSourceFilesBefore"/> to <see cref="JournalEntry.CatalogSourceFilesAfter"/> (files
+/// removed there are removed, files added there are added), so a rollback restores the list as well.
 /// </remarks>
 public interface ITarget
 {

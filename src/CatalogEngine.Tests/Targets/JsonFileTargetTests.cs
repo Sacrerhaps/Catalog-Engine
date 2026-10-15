@@ -55,9 +55,18 @@ public sealed class JsonFileTargetTests : IDisposable
         Assert.Equal(Catalog.Epoch, reopened.GetSnapshot().CreatedUtc);
         var journal = reopened.GetJournal();
         var entry = Assert.Single(journal);
-        Assert.Equal(applied, entry with { Changes = applied.Changes, Items = applied.Items, SourceFiles = applied.SourceFiles });
+        Assert.Equal(applied, entry with
+        {
+            Changes = applied.Changes,
+            Items = applied.Items,
+            SourceFiles = applied.SourceFiles,
+            CatalogSourceFilesBefore = applied.CatalogSourceFilesBefore,
+            CatalogSourceFilesAfter = applied.CatalogSourceFilesAfter,
+        });
         Assert.Equal(applied.Changes, entry.Changes);
         Assert.Equal(applied.Items, entry.Items);
+        Assert.Equal(applied.CatalogSourceFilesBefore, entry.CatalogSourceFilesBefore);
+        Assert.Equal(applied.CatalogSourceFilesAfter, entry.CatalogSourceFilesAfter);
 
         // Turkish text stays readable on disk instead of becoming \u escapes.
         Assert.Contains("Şezlong İskele", File.ReadAllText(reopened.CatalogPath), StringComparison.Ordinal);

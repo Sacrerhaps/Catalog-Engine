@@ -5,10 +5,33 @@ namespace CatalogEngine.Diff;
 /// <summary>Who produced a side of the diff, kept so a change file explains itself.</summary>
 public sealed record SnapshotInfo(string? ProfileName, DateTimeOffset CreatedUtc, int ItemCount, IReadOnlyList<SourceFile> SourceFiles)
 {
+    private readonly IReadOnlyList<SourceFile> _sourceFiles = Guard.NoNullEntries(SourceFiles ?? [], "sourceFiles");
+    private readonly IReadOnlyList<Problem> _readErrors = [];
+
+    public IReadOnlyList<SourceFile> SourceFiles
+    {
+        get => _sourceFiles;
+        init => _sourceFiles = Guard.NoNullEntries(value ?? [], "sourceFiles");
+    }
+
+    /// <summary>
+    /// Read errors of the snapshot that make it unsafe to apply (see <see cref="CatalogSnapshot.IsBlockingError"/>).
+    /// Only present when the diff was explicitly allowed to run over them; the applier refuses such a change set
+    /// unless it is explicitly allowed as well.
+    /// </summary>
+    public IReadOnlyList<Problem> ReadErrors
+    {
+        get => _readErrors;
+        init => _readErrors = Guard.NoNullEntries(value ?? [], "readErrors");
+    }
+
     public static SnapshotInfo From(CatalogSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        return new SnapshotInfo(snapshot.ProfileName, snapshot.CreatedUtc, snapshot.Items.Count, snapshot.SourceFiles);
+        return new SnapshotInfo(snapshot.ProfileName, snapshot.CreatedUtc, snapshot.Items.Count, snapshot.SourceFiles)
+        {
+            ReadErrors = snapshot.FindBlockingErrors(),
+        };
     }
 }
 
@@ -22,6 +45,8 @@ public sealed record ChangeSet
 {
     public const int CurrentSchemaVersion = 1;
 
+    private readonly IReadOnlyList<Change> _changes = [];
+
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
     public DateTimeOffset CreatedUtc { get; init; }
@@ -32,7 +57,11 @@ public sealed record ChangeSet
 
     public decimal PriceJumpThresholdPercent { get; init; }
 
-    public required IReadOnlyList<Change> Changes { get; init; }
+    public required IReadOnlyList<Change> Changes
+    {
+        get => _changes;
+        init => _changes = Guard.NoNullEntries(value, "changes");
+    }
 
     /// <summary>Keys present on both sides with no difference at all.</summary>
     public int UnchangedCount { get; init; }
@@ -68,4 +97,12 @@ public sealed record DiffOptions
 
     /// <summary>Price moves strictly above this many percent (either direction) are flagged. Default 15.</summary>
     public decimal PriceJumpThresholdPercent { get; init; } = 15m;
+
+    /// <summary>
+    /// Diff even when a snapshot carries read errors (other than duplicate keys, which become blocked changes).
+    /// The errors are recorded in <see cref="SnapshotInfo.ReadErrors"/>, and applying the result needs
+    /// <c>ApplyOptions.AllowSnapshotErrors</c> too. Off by default: a rejected row is missing from its snapshot and
+    /// would otherwise be diffed as a removal.
+    /// </summary>
+    public bool AllowSnapshotErrors { get; init; }
 }

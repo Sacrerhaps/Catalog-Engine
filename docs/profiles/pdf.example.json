@@ -24,7 +24,8 @@
 
   "row": {
     "pattern": "^(?<code>NW[- ]?\\d{2}[A-Z]?)\\s+(?<desc>.+?)\\s+(?<a>[\\d.]+,\\d{2})\\s+(?<b>[\\d.]+,\\d{2})\\s+(?<c>[\\d.]+,\\d{2})$",
-    "prices": { "a": "A", "b": "B", "c": "C" }
+    "prices": { "a": "A", "b": "B", "c": "C" },
+    "allowCodesInText": false     // true accepts code-shaped words in names ("sold with NW 02")
   },
   "columns": [
     { "name": "desc", "minX": 90, "maxX": 330 }
