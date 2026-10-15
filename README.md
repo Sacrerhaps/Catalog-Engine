@@ -8,7 +8,8 @@ is the UI, and the engine gives it everything it needs (a reviewable change set 
 a rollback that refuses to clobber later edits).
 
 > Status: v0.1. The core (model, normalization, diff, apply, journal, rollback, JSON file target, CLI) and the
-> Excel, CSV and PDF readers (with `inspect-pdf`) are done.
+> Excel, CSV and PDF readers (with `inspect-pdf`) are done. [docs/DEMO.md](docs/DEMO.md) records a run of every
+> command on the bundled samples.
 
 ## Why
 
