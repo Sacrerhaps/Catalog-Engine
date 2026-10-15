@@ -7,7 +7,9 @@ namespace CatalogEngine.Readers.Pdf;
 /// <summary>What a profile made of one line.</summary>
 internal enum PdfLineRole
 {
-    /// <summary>Matched no rule; ordinary text such as a table heading or a paragraph.</summary>
+    /// <summary>
+    /// Matched no rule; ordinary text such as a table heading or a paragraph. Reported when it starts with a code.
+    /// </summary>
     Text,
 
     /// <summary>Matched an ignore pattern.</summary>
@@ -22,19 +24,22 @@ internal enum PdfLineRole
     /// <summary>An item row.</summary>
     Item,
 
-    /// <summary>Matched the row pattern but carried no price, e.g. a caption repeating a code under a photo.</summary>
+    /// <summary>
+    /// An item row without any price, e.g. "price on request". It is still an item, so the diff sees the product
+    /// and flags its missing prices instead of reporting it as removed.
+    /// </summary>
     NoPrice,
 
     /// <summary>An item row whose code matched a skip rule.</summary>
     Skipped,
 
-    /// <summary>An item row that could not be turned into an item; see the problems.</summary>
+    /// <summary>A line that looked like a row but could not be read (nothing on it is stored); see the problems.</summary>
     Rejected,
 }
 
 /// <param name="Role">How the line was classified.</param>
 /// <param name="Fields">Header text or the row's field values (path → text), as they would be stored.</param>
-/// <param name="Item">The item, for <see cref="PdfLineRole.Item"/>.</param>
+/// <param name="Item">The item, for <see cref="PdfLineRole.Item"/> and <see cref="PdfLineRole.NoPrice"/>.</param>
 /// <param name="Problems">Problems found on the line.</param>
 internal sealed record PdfLineOutcome(
     PdfLineRole Role,
@@ -61,6 +66,11 @@ internal sealed class PdfLineInterpreter
     /// <summary>Font sizes come out of matrix arithmetic; 13.9999 must still count as 14.</summary>
     private const double FontSizeSlack = 0.05;
 
+    /// <summary>Alias of the <c>name</c> group.</summary>
+    private const string DescGroup = "desc";
+
+    private static readonly IReadOnlyDictionary<string, string> NoFields = new Dictionary<string, string>();
+
     private readonly PdfProfile _profile;
     private readonly string _fileName;
     private readonly Regex _row;
@@ -69,6 +79,8 @@ internal sealed class PdfLineInterpreter
     private readonly IReadOnlyList<Regex> _ignore;
     private readonly IReadOnlyList<Regex> _skip;
     private readonly IReadOnlyList<string> _rowGroups;
+    private readonly IReadOnlyList<string> _textGroups;
+    private readonly PdfCodeShape? _codeShape;
 
     private string? _sectionText;
     private string? _blockText;
@@ -85,6 +97,8 @@ internal sealed class PdfLineInterpreter
         _ignore = profile.Ignore.Select(ProfileRegex.Create).ToList();
         _skip = profile.Skip.Select(ProfileRegex.Create).ToList();
         _rowGroups = _row.GetGroupNames().Where(g => !int.TryParse(g, out _)).ToList();
+        _textGroups = [ItemField.Name, DescGroup, ItemField.Type, ItemField.Series, .. profile.Row.Attributes.Keys];
+        _codeShape = PdfCodeShape.From(profile);
     }
 
     public PdfLineOutcome Interpret(PdfLine line)
@@ -110,12 +124,45 @@ internal sealed class PdfLineInterpreter
         }
 
         var match = Match(_row, line, "row.pattern");
-        return match.Success ? InterpretRow(line, match) : PdfLineOutcome.Of(PdfLineRole.Text);
+        return match.Success ? InterpretRow(line, match) : InterpretText(line);
+    }
+
+    /// <summary>
+    /// A line that is not a row. Nothing on it is read, so whatever looks like a row is reported rather than left as
+    /// silent text: amounts glued together are an error (a row the pattern could not split), a leading code a warning.
+    /// </summary>
+    private PdfLineOutcome InterpretText(PdfLine line)
+    {
+        var source = Source(line);
+        var leading = _codeShape?.AtStart(line.Text);
+        var key = KeyOf(leading);
+        if (key is null)
+        {
+            leading = null;
+        }
+
+        if (PdfGluedPrices.Find(line.Text, _profile.DecimalStyle) is { } glued)
+        {
+            return new PdfLineOutcome(PdfLineRole.Rejected, NoFields, null, [GluedPrices(glued, key, source)]);
+        }
+
+        if (leading is not null)
+        {
+            return PdfLineOutcome.Of(
+                PdfLineRole.Text,
+                problems: Problem.Warning(
+                    PdfProblemCodes.PossibleRow,
+                    $"Line starts with code '{leading}' but does not match row.pattern, so nothing on it was read. If it is a caption or a note, add it to 'ignore'; if it is a row, adjust row.pattern.",
+                    key,
+                    source));
+        }
+
+        return PdfLineOutcome.Of(PdfLineRole.Text);
     }
 
     private PdfLineOutcome InterpretRow(PdfLine line, Match match)
     {
-        var source = new SourceRef(_fileName, line.Page, line.Number, line.Text);
+        var source = Source(line);
         var values = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var name in _rowGroups)
         {
@@ -130,41 +177,48 @@ internal sealed class PdfLineInterpreter
             values[anchor.Name] = Clean(line.TextWithin(anchor.MinX, anchor.MaxX));
         }
 
-        // Skip rules come first: subtotal and discontinued lines are not inspected any further, not even their prices.
         var rawCode = values.GetValueOrDefault(PdfRowRule.CodeGroup);
+        var key = KeyOf(rawCode);
+
+        // Before anything else, including skip rules: a line holding two rows must not lose the second one because
+        // the first is skipped, and must never become one item with the other row's name and prices.
+        if (OtherRows(line, match, values) is { Count: > 0 } others)
+        {
+            return MultipleRows(values, (rawCode ?? "(no code)", key), others, source);
+        }
+
+        // Skip rules come next: subtotal and discontinued lines are not inspected any further, not even their prices.
         if (rawCode is not null && _skip.Any(r => IsMatch(r, line, "skip", rawCode)))
         {
             return PdfLineOutcome.Of(
                 PdfLineRole.Skipped,
                 Printable(values),
-                Problem.Info(ProblemCodes.Skipped, $"Code '{rawCode}' matches a skip rule.", source: source));
+                Problem.Info(ProblemCodes.Skipped, $"Code '{rawCode}' matches a skip rule.", key, source));
+        }
+
+        if (PdfGluedPrices.Find(line.Text, _profile.DecimalStyle) is { } glued)
+        {
+            return new PdfLineOutcome(PdfLineRole.Rejected, Printable(values), null, [GluedPrices(glued, key, source)]);
+        }
+
+        if (key is null)
+        {
+            // A price without a code cannot be published; a row with neither usually means a misplaced anchor.
+            var priced = _profile.Row.Prices.Keys.Any(g => HasPriceText(values.GetValueOrDefault(g)));
+            var problem = priced
+                ? Problem.Error(ProblemCodes.MissingCode, "A row with a price has no product code, so it was not read; check the 'code' group or anchor.", source: source)
+                : Problem.Warning(ProblemCodes.MissingCode, "Matched row.pattern but has neither a product code nor a price, so it was not read; check the 'code' group or anchor.", source: source);
+            return new PdfLineOutcome(PdfLineRole.Rejected, Printable(values), null, [problem]);
         }
 
         var problems = new List<Problem>();
-        var prices = ParsePrices(values, source, problems);
+        var prices = ParsePrices(values, key, source, problems);
         if (problems.Count > 0)
         {
             return new PdfLineOutcome(PdfLineRole.Rejected, Printable(values), null, problems);
         }
 
-        if (prices.Count == 0)
-        {
-            return PdfLineOutcome.Of(
-                PdfLineRole.NoPrice,
-                Printable(values),
-                Problem.Info(ProblemCodes.NoPrices, "Matched row.pattern but has no price, so it is not an item (photo captions and price-on-request rows look like this).", source: source));
-        }
-
         var code = TextTransforms.Apply(_profile, ItemField.Code, rawCode);
-        if (!CatalogKey.TryNormalize(code, out _))
-        {
-            return new PdfLineOutcome(
-                PdfLineRole.Rejected,
-                Printable(values),
-                null,
-                [Problem.Error(ProblemCodes.MissingCode, "A priced row has no product code; check the 'code' group or anchor.", source: source)]);
-        }
-
         var fields = TextFields(values);
         var item = CatalogItem.Create(
             code!,
@@ -183,10 +237,102 @@ internal sealed class PdfLineInterpreter
             shown[ItemField.Price(point)] = Money.ToCanonicalString(amount);
         }
 
+        // Like the tabular readers: a row without prices is kept, so the diff flags its prices as missing instead of
+        // reporting a "price on request" product as removed.
+        if (prices.Count == 0)
+        {
+            return new PdfLineOutcome(
+                PdfLineRole.NoPrice,
+                shown,
+                item,
+                [Problem.Warning(ProblemCodes.NoPrices, $"'{item.Code}' has no price; it is read without prices, which the diff flags. If the row does show prices, check the price groups or anchors.", key, source)]);
+        }
+
         return new PdfLineOutcome(PdfLineRole.Item, shown, item, []);
     }
 
-    private Dictionary<string, decimal> ParsePrices(Dictionary<string, string?> values, SourceRef source, List<Problem> problems)
+    /// <summary>
+    /// Other rows on the line of a matched row: the row pattern matching again from a later word, or a code-shaped
+    /// word outside the code group (before or after the match, or inside a captured text field such as the name).
+    /// </summary>
+    private List<(string Code, string? Key)> OtherRows(PdfLine line, Match match, Dictionary<string, string?> values)
+    {
+        var text = line.Text;
+        var end = match.Index + match.Length;
+        var found = new List<(string Code, string? Key)>();
+
+        // A row pattern that does not consume the whole line can match a second row after the first one. With
+        // anchors, the pattern may only recognise the start of a row ("^NW \d{2}\b"), and the second row's code
+        // group is then unknown: its text is reported without a key.
+        for (var start = end; start < text.Length; start++)
+        {
+            if (start == 0 || !char.IsWhiteSpace(text[start - 1]) || char.IsWhiteSpace(text[start]))
+            {
+                continue;
+            }
+
+            var again = Match(_row, line, "row.pattern", start);
+            if (again.Success && again.Index == start)
+            {
+                found.Add(again.Groups[PdfRowRule.CodeGroup] is { Success: true } code && KeyOf(code.Value) is { } key
+                    ? (code.Value.Trim(), key)
+                    : (again.Value.Trim() is { Length: > 0 } recognised ? recognised : text[start..].Split((char[]?)null, 2)[0], null));
+                start += Math.Max(again.Length, 1) - 1;
+            }
+        }
+
+        if (_codeShape is not null)
+        {
+            IEnumerable<string?> outside = [text[..match.Index], text[end..], .. _textGroups.Select(values.GetValueOrDefault)];
+            foreach (var part in outside.OfType<string>())
+            {
+                foreach (var candidate in _codeShape.FindIn(part))
+                {
+                    if (KeyOf(candidate) is { } key)
+                    {
+                        found.Add((candidate.Trim(), key));
+                    }
+                }
+            }
+        }
+
+        return found.DistinctBy(f => f.Key ?? f.Code, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>One error per code on the line, each with its key, so every product involved can be traced.</summary>
+    private static PdfLineOutcome MultipleRows(
+        Dictionary<string, string?> values, (string Code, string? Key) first, List<(string Code, string? Key)> others, SourceRef source)
+    {
+        List<(string Code, string? Key)> rows = [first, .. others];
+        var names = rows.Select(r => $"'{r.Code}'").ToList();
+        var message = $"The line holds more than one row ({string.Join(", ", names[..^1])} and {names[^1]}), so none of it was read: "
+            + "the rows' names and prices cannot be told apart. Price tables printed side by side need 'regions'; if a name "
+            + "really contains a code, make the 'code' group in row.pattern more specific.";
+        var problems = rows
+            .DistinctBy(r => r.Key ?? r.Code, StringComparer.Ordinal)
+            .Select(r => Problem.Error(PdfProblemCodes.MultipleRowsInLine, message, r.Key, source))
+            .ToList();
+        return new PdfLineOutcome(PdfLineRole.Rejected, Printable(values), null, problems);
+    }
+
+    private static Problem GluedPrices(string word, string? key, SourceRef source) =>
+        Problem.Error(
+            PdfProblemCodes.GluedPrices,
+            $"'{word}' is several prices printed without a gap, so the row's cells cannot be assigned to price points and the line was not read. Fix the source, or set price anchors ('columns') if the cells are apart on the page.",
+            key,
+            source);
+
+    /// <summary>The key of a raw code after the profile's code transforms; null when there is no usable code.</summary>
+    private string? KeyOf(string? rawCode) =>
+        rawCode is not null && CatalogKey.TryNormalize(TextTransforms.Apply(_profile, ItemField.Code, rawCode), out var key) ? key : null;
+
+    /// <summary>True when the text is something other than an explicit "no price" (empty, "-"), valid or not.</summary>
+    private bool HasPriceText(string? text) =>
+        text is not null && !(Money.TryParse(text, _profile.DecimalStyle, out var value) && value is null);
+
+    private SourceRef Source(PdfLine line) => new(_fileName, line.Page, line.Number, line.Text);
+
+    private Dictionary<string, decimal> ParsePrices(Dictionary<string, string?> values, string key, SourceRef source, List<Problem> problems)
     {
         var prices = new Dictionary<string, decimal>(StringComparer.Ordinal);
         var currency = _profile.Currency.Trim();
@@ -195,7 +341,7 @@ internal sealed class PdfLineInterpreter
             var text = values.GetValueOrDefault(group);
             if (!Money.TryParse(text, _profile.DecimalStyle, out var money, out var error))
             {
-                problems.Add(Problem.Error(ProblemCodes.InvalidPrice, $"'{text}' in group '{group}' is not a price: {error}.", source: source));
+                problems.Add(Problem.Error(ProblemCodes.InvalidPrice, $"'{text}' in group '{group}' is not a price: {error}.", key, source));
                 continue;
             }
 
@@ -206,14 +352,14 @@ internal sealed class PdfLineInterpreter
 
             if (value.Currency is { } marked && !string.Equals(marked, currency, StringComparison.OrdinalIgnoreCase))
             {
-                problems.Add(Problem.Error(ProblemCodes.CurrencyMismatch, $"'{text}' in group '{group}' is in {marked}, the profile reads {currency}.", source: source));
+                problems.Add(Problem.Error(ProblemCodes.CurrencyMismatch, $"'{text}' in group '{group}' is in {marked}, the profile reads {currency}.", key, source));
                 continue;
             }
 
             // Two groups feeding one price point is fine for alternatives; two different amounts is a contradiction.
             if (prices.TryGetValue(point, out var existing) && existing != value.Amount)
             {
-                problems.Add(Problem.Error(ProblemCodes.InvalidPrice, $"Price point '{point}' was read twice with different amounts ({Money.ToCanonicalString(existing)} and {Money.ToCanonicalString(value.Amount)}).", source: source));
+                problems.Add(Problem.Error(ProblemCodes.InvalidPrice, $"Price point '{point}' was read twice with different amounts ({Money.ToCanonicalString(existing)} and {Money.ToCanonicalString(value.Amount)}).", key, source));
                 continue;
             }
 
@@ -254,7 +400,7 @@ internal sealed class PdfLineInterpreter
         }
 
         FromRow(ItemField.Series, values.GetValueOrDefault(ItemField.Series));
-        FromRow(ItemField.Name, values.GetValueOrDefault(ItemField.Name) ?? values.GetValueOrDefault("desc"));
+        FromRow(ItemField.Name, values.GetValueOrDefault(ItemField.Name) ?? values.GetValueOrDefault(DescGroup));
         FromRow(ItemField.Type, values.GetValueOrDefault(ItemField.Type));
         foreach (var (group, attribute) in _profile.Row.Attributes)
         {
@@ -296,11 +442,12 @@ internal sealed class PdfLineInterpreter
         return Clean(value) ?? string.Empty;
     }
 
-    private Match Match(Regex regex, PdfLine line, string where)
+    private Match Match(Regex regex, PdfLine line, string where, int start = 0)
     {
         try
         {
-            return regex.Match(line.Text);
+            // The (beginning, length) overload treats the rest of the line as the whole input, so '^' anchors there.
+            return regex.Match(line.Text, start, line.Text.Length - start);
         }
         catch (RegexMatchTimeoutException ex)
         {

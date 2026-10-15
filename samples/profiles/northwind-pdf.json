@@ -15,14 +15,16 @@
   "section": { "pattern": "^(?<value>[A-Z]+) SERIES$", "minFontSize": 14 },
   "block": { "pattern": "^(?<value>Fabric|Leather|Mesh) upholstery$", "field": "attr:Material" },
 
-  // Code, description, then three grade columns; an empty grade is printed as "-". A line needs at least one
-  // price to be an item: photo captions ("NW 01 Aria") and "price on request" rows are not.
+  // Code, description, then three grade columns; an empty grade is printed as "-". The price cells are required,
+  // so photo captions ("NW 01 Aria") are not rows. A "price on request" row (all three grades "-") is still an
+  // item, read without prices and reported, so the diff cannot mistake the product for a removed one.
   "row": {
     "pattern": "^(?<code>NW \\d{2}) (?<desc>.+?) (?<a>[\\d.]+(?:,\\d{2})?|-) (?<b>[\\d.]+(?:,\\d{2})?|-) (?<c>[\\d.]+(?:,\\d{2})?|-)$",
     "prices": { "a": "A", "b": "B", "c": "C" }
   },
 
-  "ignore": [ "^www\\.northwind\\.example" ],
+  // The captions under the photos start with codes, so the reader reports them until they are ignored here.
+  "ignore": [ "^www\\.northwind\\.example", "^NW \\d{2} [A-Z][a-z]+(?: NW \\d{2} [A-Z][a-z]+)*$" ],
   "skip": [ "^NW 99$" ],
   "transforms": { "*": [ "trim", "collapse-spaces" ] },
   "defaults": { "attr:Brand": "Northwind Seating" }

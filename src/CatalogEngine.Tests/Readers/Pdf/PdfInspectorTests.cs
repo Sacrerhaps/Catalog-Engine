@@ -71,6 +71,7 @@ public sealed class PdfInspectorTests : IDisposable
         Assert.Contains("-> series: ARIA", text, StringComparison.Ordinal);
         Assert.Contains("block     Fabric upholstery", text, StringComparison.Ordinal);
         Assert.Contains("no-price  NW 01", text, StringComparison.Ordinal);
+        Assert.Contains("!! WARNING no-prices: 'NW 01' has no price", text, StringComparison.Ordinal);
         Assert.Contains("item      NW 01 Aria task chair", text, StringComparison.Ordinal);
         Assert.Contains("-> attr:Brand: Northwind Seating | attr:Material: Fabric | code: NW 01 | name: Aria task chair | price:A: 1250 | price:B: 1410 | series: ARIA", text, StringComparison.Ordinal);
         Assert.Contains("rejected  NW 02", text, StringComparison.Ordinal);
@@ -177,6 +178,7 @@ public sealed class PdfInspectorTests : IDisposable
         var withError = Cli("read", pdf, "--profile", WriteProfile(PdfReaderTests.Northwind), "-o", output);
         Assert.Equal(CliApp.Refused, withError.Code);
         Assert.Contains("ERROR invalid-price", withError.Err, StringComparison.Ordinal);
+        Assert.Contains("WARNING possible-row: Line starts with code 'NW 01' but does not match row.pattern", withError.Err, StringComparison.Ordinal);
         Assert.Contains("Read 2 item(s) from list.pdf", withError.Out, StringComparison.Ordinal);
 
         var clean = Cli("read", pdf, "--profile", WriteProfile(PdfReaderTests.Northwind.Replace("\"currency\"", "\"pages\": \"2\", \"currency\"", StringComparison.Ordinal)), "-o", output);

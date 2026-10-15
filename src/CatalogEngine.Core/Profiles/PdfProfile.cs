@@ -131,7 +131,10 @@ public sealed record PdfProfile : CatalogProfile
             return;
         }
 
-        var groups = regex.GetGroupNames().Concat(anchorNames).ToHashSet(StringComparer.Ordinal);
+        // Numbered groups ("1", or an explicit (?<1>...)) are never read into a row, so a mapping to one would be
+        // accepted and silently produce nothing.
+        var named = regex.GetGroupNames().Where(g => !IsNumbered(g)).ToList();
+        var groups = named.Concat(anchorNames).ToHashSet(StringComparer.Ordinal);
         if (!groups.Contains(PdfRowRule.CodeGroup))
         {
             errors.Add("row.pattern must define a named group 'code' (or a column anchor named 'code').");
@@ -139,14 +142,45 @@ public sealed record PdfProfile : CatalogProfile
 
         if (Row.Prices.Count == 0)
         {
-            errors.Add("row.prices must map at least one group to a price point; rows without prices are not items.");
+            errors.Add("row.prices must map at least one group to a price point.");
         }
 
-        foreach (var group in Row.Prices.Keys.Concat(Row.Attributes.Keys).Where(g => !groups.Contains(g)))
+        foreach (var (mapping, keys) in new[] { ("row.prices", Row.Prices.Keys), ("row.attributes", Row.Attributes.Keys) })
         {
-            errors.Add($"row: group '{group}' is neither a named group in row.pattern nor a column anchor.");
+            foreach (var group in keys)
+            {
+                if (IsNumbered(group))
+                {
+                    errors.Add($"{mapping}: '{group}' is a numbered group, and numbered groups are not read. Give the group a name in row.pattern, (?<name>...), and map that name.");
+                }
+                else if (!groups.Contains(group))
+                {
+                    errors.Add($"{mapping}: group '{group}' is neither a named group in row.pattern nor a column anchor.");
+                }
+            }
+        }
+
+        // A name nothing reads is almost always a typo ('dsc' for 'desc'); without this check the field would just
+        // stay empty, or the regex group of the intended name would quietly win over the misnamed anchor.
+        var used = PdfRowRule.FieldGroups.Concat(Row.Prices.Keys).Concat(Row.Attributes.Keys).ToHashSet(StringComparer.Ordinal);
+        foreach (var anchor in Columns.Where(a => !string.IsNullOrWhiteSpace(a.Name) && !used.Contains(a.Name)))
+        {
+            errors.Add($"columns: anchor '{anchor.Name}' is not used. Name an anchor after a field (code, name, desc, type, series) or a group mapped in row.prices or row.attributes.");
+        }
+
+        foreach (var group in named.Where(g => !used.Contains(g) && !IsBackReferenced(Row.Pattern, g)))
+        {
+            errors.Add($"row.pattern: group '{group}' is not used. Name it after a field (code, name, desc, type, series), map it in row.prices or row.attributes, or make it unnamed with (?:...).");
         }
     }
+
+    private static bool IsNumbered(string group) => group.Length > 0 && group.All(char.IsAsciiDigit);
+
+    /// <summary>Groups that only serve a back-reference or a conditional, e.g. a matching quote, are used.</summary>
+    private static bool IsBackReferenced(string pattern, string group) =>
+        pattern.Contains($"\\k<{group}>", StringComparison.Ordinal)
+        || pattern.Contains($"\\k'{group}'", StringComparison.Ordinal)
+        || pattern.Contains($"(?({group})", StringComparison.Ordinal);
 
     private static void ValidateHeader(PdfHeaderRule? rule, string name, bool requireField, List<string> errors)
     {
@@ -177,14 +211,21 @@ public sealed record PdfRowRule
 {
     public const string CodeGroup = "code";
 
+    /// <summary>Group (and anchor) names that fill a field directly: code, name, desc (alias of name), type, series.</summary>
+    internal static IReadOnlyList<string> FieldGroups { get; } = [CodeGroup, ItemField.Name, "desc", ItemField.Type, ItemField.Series];
+
     /// <summary>
     /// Regular expression over the whole reconstructed line. Named groups <c>code</c> (required), <c>name</c>
-    /// (alias <c>desc</c>), <c>type</c> and <c>series</c> fill the matching fields; other groups are mapped through
-    /// <see cref="Prices"/> and <see cref="Attributes"/>.
+    /// (alias <c>desc</c>), <c>type</c> and <c>series</c> fill the matching fields; other named groups are mapped
+    /// through <see cref="Prices"/> and <see cref="Attributes"/>, and every named group must be used. The body of the
+    /// <c>code</c> group also defines what a code looks like: a second code on the same line rejects the row.
     /// </summary>
     public required string Pattern { get; init; }
 
-    /// <summary>Group (or column anchor) name → price point. A row needs at least one parsed price to be an item.</summary>
+    /// <summary>
+    /// Group (or column anchor) name → price point. A row whose price cells are all empty is still an item, read
+    /// without prices and reported, so a "price on request" product is not mistaken for a removed one.
+    /// </summary>
     public required IReadOnlyDictionary<string, string> Prices { get; init; }
 
     /// <summary>Group (or column anchor) name → attribute name.</summary>

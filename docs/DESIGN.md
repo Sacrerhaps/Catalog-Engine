@@ -136,7 +136,8 @@ check, which is the safe outcome.
 
 Profiles are data, so they are validated like input: every error is reported at once, unknown properties are
 rejected (a typo must not silently change which rows are read), regular expressions are compiled up front and
-run with a timeout. Text transforms are a closed list rather than an expression language; anything more complex
+run with a timeout. The same goes for names inside a property: a PDF column anchor or a named group that nothing
+reads, or a mapping to a numbered group (which is never read), is an error rather than a field that stays empty. Text transforms are a closed list rather than an expression language; anything more complex
 belongs in a reader, with tests.
 
 ## Reading spreadsheets and CSV
@@ -182,10 +183,14 @@ sections run over several pages without repeating their heading. A section clear
 same field is filled from several places, the most specific wins: the row's own group, then the block, then the
 section, then the profile's `defaults`.
 
-**A row needs a price.** Captions under product photos repeat codes, and so do cross-references in notes. If any
-line matching the code pattern became an item, captions would create duplicate keys or price-less products. A
-matched line without a parsed price is reported as `no-prices` at *info* level: it is expected in a catalogue,
-but still visible to whoever wonders why a code is missing.
+**A row without a price is still an item.** A "price on request" row that is left out of the snapshot looks to the
+diff exactly like a discontinued product: it would be removed from the store, and removals carry no flag. So a
+matched row whose price cells are all empty becomes an item without prices plus a `no-prices` warning, as in the
+tabular readers, and the diff flags the missing prices for review. Captions under product photos repeat codes too,
+which is why profiles make the price cells required: a caption then does not match the row pattern. It is not
+silently text either: a line that starts with a code but is not a row is a `possible-row` warning, until the
+author adds it to `ignore`. A list in which no row has a price at all is an error, because it usually means price
+anchors that no longer line up, and diffed it would remove every price.
 
 **Positions beat patterns.** Regular expressions cannot tell which column an empty cell belongs to: a lazy pattern
 moves the next number into it, and the result looks plausible. Column anchors assign words by their horizontal
@@ -194,10 +199,23 @@ only has to recognise a row. Pages with two tables side by side are handled the 
 read each band separately, so each table keeps its own headers. Splitting one line into several matches was
 rejected because headers would still mix between the tables.
 
+**One line, one row.** When a page needs regions but the profile has none, a line holds a row of each table, and a
+lazy description group happily swallows the right-hand row: the left product gets the right one's name and prices,
+and the right one disappears. The reader therefore checks every matched row for a second one: `row.pattern`
+matching again after the first match, or a code-shaped word outside the code group (before or after the match, or
+in any captured text field). "Code-shaped" is defined by the profile itself, as the body of its `code` group,
+rather than by a built-in guess: the author controls it, and a group too loose to tell codes from words fails
+loudly on the first row instead of quietly on the hundredth. Such a line is an error for every code on it, and
+none of it is read.
+
 **Partial rows are not published.** A row with an unreadable price, a currency marker that contradicts the profile,
 or a price point read twice with different amounts produces an error and no item. Keeping the row with fewer
-prices would turn a reading problem into a "price removed" change. A read that yields no items at all is an error
-too: an empty snapshot would diff as "every product removed", and removals carry no review flag.
+prices would turn a reading problem into a "price removed" change. Price cells printed so close together that the
+PDF library returns one word ("1.250,001.300,00") are an error too, whether or not the line matched the pattern: a
+strict pattern would otherwise turn the row into plain text, and a loose one would shift its columns. A word only
+counts as glued when every part is a well-formed amount with the same separators, so a malformed single amount is
+still reported as `invalid-price`. Every such error carries the row's key, so the product it concerns is known.
+A read that yields no items at all is an error too: an empty snapshot would diff as "every product removed".
 
 **What the author sees is what the reader does.** `inspect-pdf --profile` and the reader run the same
 `PdfLineInterpreter`, so the labels and fields in the inspection are exactly what `read` stores.

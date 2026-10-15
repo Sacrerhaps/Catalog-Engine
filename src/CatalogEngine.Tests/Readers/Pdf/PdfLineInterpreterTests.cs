@@ -139,15 +139,58 @@ public class PdfLineInterpreterTests
           "skip": [ "^NW 99$" ] }
         """;
 
+    /// <summary>Three grade columns, an empty grade printed as "-"; prices are required, so captions do not match.</summary>
+    private const string GradeRows = """
+        { "kind": "pdf", "name": "p", "currency": "TRY", "decimalStyle": "decimalComma",
+          "row": { "pattern": "^(?<code>NW \\d{2}) (?<desc>.+?) (?<a>[\\d.]+,\\d{2}|-) (?<b>[\\d.]+,\\d{2}|-) (?<c>[\\d.]+,\\d{2}|-)$",
+                   "prices": { "a": "A", "b": "B", "c": "C" } } }
+        """;
+
     [Fact]
-    public void Captions_that_repeat_a_code_without_a_price_are_not_items()
+    public void A_row_with_a_code_but_no_price_is_an_item_without_prices_and_a_warning()
+    {
+        // Dropping a price-on-request row would make the diff report the product as removed, and apply delete it.
+        var outcomes = Run(Interpreter(GradeRows), Words.Line("NW 05 Lumen - - -", number: 4), Words.Line("NW 06 Lumen 1.250,00 - -"));
+
+        Assert.Equal([PdfLineRole.NoPrice, PdfLineRole.Item], outcomes.Select(o => o.Role));
+        var lumen = outcomes[0].Item!;
+        Assert.Equal(("NW 05", "Lumen", "TRY"), (lumen.Key, lumen.Name, lumen.Currency));
+        Assert.Empty(lumen.Prices);
+        Assert.Equal(new SourceRef("northwind-2026.pdf", 1, 4, "NW 05 Lumen - - -"), lumen.Source);
+
+        var warning = Assert.Single(outcomes[0].Problems);
+        Assert.Equal((ProblemSeverity.Warning, ProblemCodes.NoPrices, "NW 05"), (warning.Severity, warning.Code, warning.Key));
+        Assert.Equal(lumen.Source, warning.Source);
+        Assert.Equal("NW 05", outcomes[0].Fields["code"]);
+        Assert.Equal(1250m, Assert.Single(outcomes[1].Item!.Prices).Value);
+    }
+
+    [Fact]
+    public void A_loose_pattern_turns_a_caption_into_a_price_less_item_rather_than_hiding_it()
     {
         var outcomes = Run(Interpreter(LooseRows), Words.Line("NW 01"), Words.Line("NW 01 Aria task chair"), Words.Line("NW 01 Aria task chair 22.001"));
 
         Assert.Equal([PdfLineRole.NoPrice, PdfLineRole.NoPrice, PdfLineRole.Item], outcomes.Select(o => o.Role));
-        Assert.All(outcomes.Take(2), o => Assert.Equal(ProblemCodes.NoPrices, Assert.Single(o.Problems).Code));
-        Assert.All(outcomes.Take(2), o => Assert.Equal(ProblemSeverity.Info, o.Problems[0].Severity));
+        Assert.All(outcomes.Take(2), o => Assert.Empty(o.Item!.Prices));
+        Assert.All(outcomes.Take(2), o => Assert.Equal((ProblemCodes.NoPrices, ProblemSeverity.Warning), (Assert.Single(o.Problems).Code, o.Problems[0].Severity)));
         Assert.Equal(22001m, outcomes[2].Item!.Prices["List"]);
+    }
+
+    [Fact]
+    public void Errors_on_a_rejected_row_carry_its_key()
+    {
+        var interpreter = Interpreter("""
+            { "kind": "pdf", "name": "p", "currency": "TRY",
+              "row": { "pattern": "^(?<code>NW \\d{2}) (?<desc>\\w+) (?<a>\\S+) (?<b>\\S+)$", "prices": { "a": "A", "b": "B" } } }
+            """);
+
+        var badAmount = interpreter.Interpret(Words.Line("NW 07 Lumen 1.25.00,00 -"));
+        var otherCurrency = interpreter.Interpret(Words.Line("NW 08 Lumen 1.250,00 €1.300,00"));
+
+        Assert.Equal(PdfLineRole.Rejected, badAmount.Role);
+        Assert.Equal((ProblemCodes.InvalidPrice, "NW 07"), (Assert.Single(badAmount.Problems).Code, badAmount.Problems[0].Key));
+        Assert.Equal(PdfLineRole.Rejected, otherCurrency.Role);
+        Assert.Equal((ProblemCodes.CurrencyMismatch, "NW 08"), (Assert.Single(otherCurrency.Problems).Code, otherCurrency.Problems[0].Key));
     }
 
     [Theory]
@@ -239,12 +282,193 @@ public class PdfLineInterpreterTests
               "row": { "pattern": "^.*\\d$", "prices": { "p": "List" } },
               "columns": [ { "name": "code", "minX": 0, "maxX": 60 }, { "name": "p", "minX": 300, "maxX": 400 } ] }
             """);
-        var words = Words.Layout("Chair", 100).Concat(Words.Layout("310", 320)).ToList();
+        PdfLineOutcome Interpret(string price) =>
+            interpreter.Interpret(PdfLineBuilder.Build(1, Words.Layout("Chair 9", 100).Concat(Words.Layout(price, 320))).Single());
 
-        var outcome = interpreter.Interpret(PdfLineBuilder.Build(1, words).Single());
+        // A price without a code is an error whether or not the price itself is readable.
+        foreach (var priced in new[] { Interpret("310"), Interpret("3,1,0") })
+        {
+            Assert.Equal(PdfLineRole.Rejected, priced.Role);
+            var error = Assert.Single(priced.Problems);
+            Assert.Equal((ProblemCodes.MissingCode, ProblemSeverity.Error), (error.Code, error.Severity));
+            Assert.Null(priced.Item);
+        }
+
+        // Matching row.pattern with neither a code nor a price is still worth a look: usually a misplaced anchor.
+        var empty = interpreter.Interpret(PdfLineBuilder.Build(1, Words.Layout("Chair 9", 100)).Single());
+        Assert.Equal(PdfLineRole.Rejected, empty.Role);
+        Assert.Equal((ProblemCodes.MissingCode, ProblemSeverity.Warning), (Assert.Single(empty.Problems).Code, empty.Problems[0].Severity));
+        Assert.Null(empty.Item);
+    }
+
+    /// <summary>Two price tables side by side whose baselines differ by 0.8pt, so they rebuild as one line.</summary>
+    private static PdfLine SideBySide(string left, string right) =>
+        PdfLineBuilder.Build(1, Words.Layout(left, 40, 700).Concat(Words.Layout(right, 320, 700.8))).Single() with { Number = 7 };
+
+    [Fact]
+    public void A_line_holding_two_rows_is_an_error_for_both_codes_and_no_item()
+    {
+        var line = SideBySide("NW 01 Aria 1.250,00 1.300,00 -", "NW 51 Fjord 2.100,00 2.200,00 2.300,00");
+        Assert.Equal("NW 01 Aria 1.250,00 1.300,00 - NW 51 Fjord 2.100,00 2.200,00 2.300,00", line.Text);
+
+        // Alone, the lazy description swallows the left row's prices and the right row's code and name.
+        var outcome = Interpreter(GradeRows).Interpret(line);
 
         Assert.Equal(PdfLineRole.Rejected, outcome.Role);
-        Assert.Equal(ProblemCodes.MissingCode, Assert.Single(outcome.Problems).Code);
+        Assert.Null(outcome.Item);
+        Assert.Equal(["NW 01", "NW 51"], outcome.Problems.Select(p => p.Key));
+        Assert.All(outcome.Problems, p => Assert.Equal((PdfProblemCodes.MultipleRowsInLine, ProblemSeverity.Error), (p.Code, p.Severity)));
+        Assert.All(outcome.Problems, p => Assert.Equal(new SourceRef("northwind-2026.pdf", 1, 7, line.Text), p.Source));
+        Assert.Contains("'NW 01' and 'NW 51'", outcome.Problems[0].Message, StringComparison.Ordinal);
+        Assert.Contains("regions", outcome.Problems[0].Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("^(?<code>NW \\\\d{2}) (?<a>[\\\\d.]+,\\\\d{2})", "NW 01 1.250,00 NW 02 1.300,00")]  // the pattern matches again after the first match
+    [InlineData("^(?<code>NW \\\\d{2}) (?<a>[\\\\d.]+,\\\\d{2})", "NW 01 1.250,00 see NW 02")]      // a code-shaped word in the rest of the line
+    [InlineData("(?<code>NW \\\\d{2}) (?<a>[\\\\d.]+,\\\\d{2})$", "NW 02 Fjord NW 01 1.250,00")]      // ... or before an unanchored match
+    [InlineData("^(?<code>NW \\\\d{2}) (?<name>.+) (?<a>[\\\\d.]+,\\\\d{2})$", "NW 01 Aria, sold with NW 02. 1.250,00")]
+    [InlineData("^(?<code>NW \\\\d{2}) (?<a>[\\\\d.]+,\\\\d{2}) (?<type>.+)$", "NW 01 1.250,00 stool (NW 02)")]
+    [InlineData("(?i)^(?<code>nw \\\\d{2}) (?<desc>.+?) (?<a>[\\\\d.]+,\\\\d{2})$", "NW 01 Aria NW 02 1.250,00")]  // leading options apply to the code shape
+    public void A_second_code_anywhere_outside_the_code_group_rejects_the_row(string pattern, string text)
+    {
+        var interpreter = Interpreter($$"""
+            { "kind": "pdf", "name": "p", "currency": "TRY", "decimalStyle": "decimalComma",
+              "row": { "pattern": "{{pattern}}", "prices": { "a": "List" } } }
+            """);
+
+        var outcome = interpreter.Interpret(Words.Line(text));
+
+        Assert.Equal(PdfLineRole.Rejected, outcome.Role);
+        Assert.Null(outcome.Item);
+        Assert.Equal(["NW 01", "NW 02"], outcome.Problems.Select(p => p.Key).Order(StringComparer.Ordinal));
+        Assert.All(outcome.Problems, p => Assert.Equal(PdfProblemCodes.MultipleRowsInLine, p.Code));
+    }
+
+    [Fact]
+    public void A_row_taken_from_anchors_rejects_a_line_where_the_row_pattern_matches_again()
+    {
+        // Anchors cover only the left table; without the check the right-hand row would vanish without a trace.
+        var interpreter = Interpreter("""
+            { "kind": "pdf", "name": "p", "currency": "TRY", "decimalStyle": "decimalComma",
+              "row": { "pattern": "^NW \\d{2}\\b", "prices": { "a": "A" } },
+              "columns": [ { "name": "code", "minX": 0, "maxX": 80 }, { "name": "desc", "minX": 80, "maxX": 200 }, { "name": "a", "minX": 200, "maxX": 300 } ] }
+            """);
+        var single = PdfLineBuilder.Build(1, Words.Layout("NW 01", 40).Concat(Words.Layout("Aria", 100)).Concat(Words.Layout("1.250,00", 220))).Single();
+        var twoRows = PdfLineBuilder.Build(1, single.Words.Concat(Words.Layout("NW 51 Fjord 2.100,00", 320))).Single();
+
+        Assert.Equal(PdfLineRole.Item, interpreter.Interpret(single).Role);
+        var outcome = interpreter.Interpret(twoRows);
+        Assert.Equal(PdfLineRole.Rejected, outcome.Role);
+        Assert.Equal(PdfProblemCodes.MultipleRowsInLine, Assert.Single(outcome.Problems, p => p.Key == "NW 01").Code);
+        Assert.Contains("NW 51", outcome.Problems[0].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Text_lines_that_start_with_a_code_are_reported()
+    {
+        var outcomes = Run(
+            Interpreter(GradeRows),
+            Words.Line("NW 01 Aria NW 02 Aria"),      // captions under photos, side by side
+            Words.Line("NW 23 Cove, price on request"),
+            Words.Line("Notes: NW 20 to NW 22 are sold in packs of four."),
+            Words.Line("Code Description Grade A Grade B Grade C"));
+
+        Assert.All(outcomes, o => Assert.Equal(PdfLineRole.Text, o.Role));
+        Assert.All(outcomes, o => Assert.Null(o.Item));
+        Assert.Equal(["NW 01", "NW 23"], outcomes.SelectMany(o => o.Problems).Select(p => p.Key));
+        Assert.All(outcomes.Take(2), o => Assert.Equal((PdfProblemCodes.PossibleRow, ProblemSeverity.Warning), (Assert.Single(o.Problems).Code, o.Problems[0].Severity)));
+        Assert.Contains("ignore", outcomes[0].Problems[0].Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("NW 01 Aria 1.250,001.300,00 1.400,00", "1.250,001.300,00")]  // fails the pattern: would be silent text
+    [InlineData("NW 01 Aria 1.250,00 1.300,001.400,00", "1.300,001.400,00")]
+    [InlineData("NW 01 Aria ₺250,00₺300,00 - -", "₺250,00₺300,00")]
+    [InlineData("NW 01 Aria 12,5012,50 - -", "12,5012,50")]
+    [InlineData("Aria 1.250,001.300,00 - -", "1.250,001.300,00")]           // no code either
+    public void Prices_glued_together_are_an_error(string text, string token)
+    {
+        var outcome = Interpreter(GradeRows).Interpret(Words.Line(text));
+
+        Assert.Equal(PdfLineRole.Rejected, outcome.Role);
+        Assert.Null(outcome.Item);
+        var error = Assert.Single(outcome.Problems);
+        Assert.Equal((PdfProblemCodes.GluedPrices, ProblemSeverity.Error), (error.Code, error.Severity));
+        Assert.Contains($"'{token}'", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Prices_glued_inside_a_matched_row_are_an_error_too()
+    {
+        // A loose description group swallows the glued cell; the row would otherwise take the wrong column's price.
+        var outcome = Interpreter(LooseRows).Interpret(Words.Line("NW 01 Aria 1.250,001.300,00 1.400,00"));
+
+        Assert.Equal(PdfLineRole.Rejected, outcome.Role);
+        Assert.Equal((PdfProblemCodes.GluedPrices, "NW 01"), (Assert.Single(outcome.Problems).Code, outcome.Problems[0].Key));
+    }
+
+    [Theory]
+    [InlineData("NW 01 Aria 22.001 1.250,50 -")]
+    [InlineData("NW 01 Aria 1,250.00 - -")]       // a valid amount in another style is not two amounts
+    [InlineData("NW 01 Aria 22.0011,00 - -")]     // malformed, but not two amounts: separators disagree
+    [InlineData("NW 01 Aria 1,3900.00 - -")]
+    [InlineData("Valid from 01.03.2026, version 2.10")]
+    public void Ordinary_amounts_and_dates_are_not_glued_prices(string text)
+    {
+        var outcome = Interpreter(LooseRows).Interpret(Words.Line(text));
+
+        Assert.DoesNotContain(outcome.Problems, p => p.Code == PdfProblemCodes.GluedPrices);
+    }
+
+    [Theory]
+    [InlineData(@"^(?<code>NW[- ]\d{2}) (?<a>\S+)$", @"NW[- ]\d{2}")]
+    [InlineData(@"^(?<code>[)(]?NW\)? (\d{2}))\s", @"[)(]?NW\)? (\d{2})")]          // parentheses in classes and escapes
+    [InlineData(@"^(?<code>[]A-Z-[Q]]{2} \d+) (?<a>\S+)$", @"[]A-Z-[Q]]{2} \d+")]      // literal ']' and class subtraction
+    [InlineData(@"^(?'code'NW \d{2}) (?<a>\S+)$", @"NW \d{2}")]
+    [InlineData(@"^(?:(?<code>NW \d{2})|(?<code>X-\d))\s", @"NW \d{2}|X-\d")]           // a name on two alternatives
+    [InlineData(@"^(?<codes>NW \d{2}) (?<a>\S+)$", "")]
+    public void The_code_shape_is_the_body_of_the_code_group(string pattern, string bodies)
+    {
+        Assert.Equal(bodies, string.Join('|', PdfCodeShape.FindGroupBodies(pattern, "code")));
+    }
+
+    [Fact]
+    public void A_code_group_that_also_matches_ordinary_words_rejects_rows_until_it_is_made_specific()
+    {
+        const string profile = """
+            { "kind": "pdf", "name": "p", "currency": "TRY", "decimalStyle": "decimalComma",
+              "row": { "pattern": "^(?<code>CODE) (?<desc>.+?) (?<a>[\\d.]+,\\d{2})$", "prices": { "a": "List" } } }
+            """;
+        var line = Words.Line("NW01 Aria chair 1.250,00");
+
+        var loose = Interpreter(profile.Replace("CODE", "\\\\S+", StringComparison.Ordinal)).Interpret(line);
+        var specific = Interpreter(profile.Replace("CODE", "NW\\\\d{2}", StringComparison.Ordinal)).Interpret(line);
+
+        Assert.Equal(PdfLineRole.Rejected, loose.Role);
+        Assert.Contains("make the 'code' group in row.pattern more specific", loose.Problems[0].Message, StringComparison.Ordinal);
+        Assert.Equal(PdfLineRole.Item, specific.Role);
+    }
+
+    [Fact]
+    public void A_second_row_is_reported_even_when_the_first_matches_a_skip_rule()
+    {
+        // Skipping the line would lose NW 02 without a trace.
+        var outcome = Interpreter(LooseRows).Interpret(Words.Line("NW 99 Discontinued NW 02 Fjord 1.250"));
+
+        Assert.Equal(PdfLineRole.Rejected, outcome.Role);
+        Assert.Equal(["NW 99", "NW 02"], outcome.Problems.Select(p => p.Key));
+    }
+
+    [Fact]
+    public void A_code_group_that_cannot_stand_alone_is_a_profile_error()
+    {
+        var error = Assert.Throws<ProfileException>(() => Interpreter("""
+            { "kind": "pdf", "name": "p", "currency": "TRY",
+              "row": { "pattern": "^(?<q>[A-Z])(?<code>NW\\k<q> \\d{2}) (?<a>\\S+)$", "prices": { "a": "List" } } }
+            """));
+
+        Assert.Contains("'code' group", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
