@@ -10,6 +10,7 @@
   "pages": "5-7,9",
   "lineMergeTolerance": 2.0,      // points; words whose baselines differ by less are one line
   "columnGap": 18,                // gaps wider than this become a tab in the rebuilt line
+  // "regions": [ { "minX": 0, "maxX": 297.5 }, { "minX": 297.5, "maxX": 595 } ],  // two tables side by side
 
   "section": {
     "pattern": "^(?<value>[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ ]+) SERİSİ$",

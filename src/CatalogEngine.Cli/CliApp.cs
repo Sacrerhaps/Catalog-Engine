@@ -2,6 +2,7 @@ using System.Globalization;
 using CatalogEngine.Diff;
 using CatalogEngine.Profiles;
 using CatalogEngine.Readers;
+using CatalogEngine.Readers.Pdf;
 using CatalogEngine.Reading;
 using CatalogEngine.Targets;
 
@@ -13,14 +14,14 @@ internal static class CliApp
     public const int Success = 0;
     public const int UsageError = 1;
     public const int Refused = 2;
-    public const int NotImplemented = 3;
 
     private const string Usage = """
         catalog-engine <command> [arguments]
 
         Commands:
           read <file> --profile <profile.json> -o <snapshot.json>
-              Read a supplier price list into a snapshot. Exit code 2 when the source has errors.
+              Read a supplier price list (.xlsx, .xlsm, .csv, .tsv, .txt with a tabular profile; .pdf with a pdf
+              profile) into a snapshot. The snapshot is written even when the source has errors; the exit code is 2.
           diff <old.json> <new.json> [--price-jump <percent>] [-o <report.md>] [--changes <changes.json>]
               Compare two snapshots (a target's catalog.json is a snapshot too). Prints the report when -o is omitted.
           apply <changes.json> --target <dir> [--only <id,id,...> | --include-flagged] [--actor <name>] [--force]
@@ -32,10 +33,12 @@ internal static class CliApp
               Create a JSON file target (catalog.json + journal.jsonl), empty or seeded from a snapshot.
           journal --target <dir>
               List the target's journal entries.
-          inspect-pdf <file> [--pages <5-7>]
-              Dump positioned text lines to help author a PDF profile.
+          inspect-pdf <file> [--pages <5-7>] [--profile <profile.json>] [--tolerance <points>]
+              Print the rebuilt lines with page, baseline y, font size and word x positions, to help author a
+              PDF profile. With --profile, its layout settings are used and every line is labelled with what the
+              profile makes of it (section, block, item with its fields, no-price, ...).
 
-        Exit codes: 0 success, 1 usage error, 2 refused or failed, 3 not implemented yet.
+        Exit codes: 0 success, 1 usage error, 2 refused or failed.
         """;
 
     private static readonly IReadOnlySet<string> NoFlags = new HashSet<string>();
@@ -72,11 +75,6 @@ internal static class CliApp
             stderr.WriteLine();
             stderr.WriteLine(Usage);
             return UsageError;
-        }
-        catch (NotImplementedException ex)
-        {
-            stderr.WriteLine($"not implemented: {ex.Message}");
-            return NotImplemented;
         }
         catch (CatalogEngineException ex)
         {
@@ -268,12 +266,31 @@ internal static class CliApp
 
     private static int InspectPdf(string[] args, TextWriter stdout)
     {
-        var parsed = ParsedArguments.Parse(args, Options(("--pages", null)), NoFlags);
-        parsed.ExpectPositionals(1, "inspect-pdf <file> [--pages <5-7>]");
+        var parsed = ParsedArguments.Parse(args, Options(("--pages", null), ("--profile", "-p"), ("--tolerance", null)), NoFlags);
+        parsed.ExpectPositionals(1, "inspect-pdf <file> [--pages <5-7>] [--profile <profile.json>] [--tolerance <points>]");
+
+        double? tolerance = null;
+        if (parsed.Value("--tolerance") is { } toleranceText)
+        {
+            tolerance = double.TryParse(toleranceText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var points) && points > 0
+                ? points
+                : throw new UsageException($"--tolerance '{toleranceText}' is not a positive number of points.");
+        }
+
+        PdfProfile? profile = null;
+        if (parsed.Value("--profile") is { } profilePath)
+        {
+            profile = ProfileLoader.Load(profilePath) as PdfProfile
+                ?? throw new UsageException($"--profile '{profilePath}' is not a pdf profile.");
+        }
+
+        // Without --pages, a profile's own page list is what the author wants to see.
         var pages = parsed.Value("--pages") is { } text
             ? PageRange.TryParse(text, out var range) ? range : throw new UsageException($"--pages '{text}' is not a page list such as 5-7.")
-            : PageRange.All;
-        ReaderFactory.InspectPdf(SourceDocument.Open(parsed.Positionals[0]), pages, stdout);
+            : profile?.GetPageRange() ?? PageRange.All;
+
+        var options = new PdfInspectOptions { Profile = profile, LineMergeTolerance = tolerance };
+        ReaderFactory.InspectPdf(SourceDocument.Open(parsed.Positionals[0]), pages, stdout, options);
         return Success;
     }
 

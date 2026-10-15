@@ -26,4 +26,8 @@
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The sample PDF's layout code, so a test can check the committed sample is up to date. -->
+    <Compile Include="..\..\samples\generator\NorthwindPriceList.cs" Link="Samples\NorthwindPriceList.cs" />
+  </ItemGroup>
 </Project>

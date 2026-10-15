@@ -8,8 +8,7 @@ is the UI, and the engine gives it everything it needs (a reviewable change set 
 a rollback that refuses to clobber later edits).
 
 > Status: v0.1. The core (model, normalization, diff, apply, journal, rollback, JSON file target, CLI) and the
-> Excel and CSV readers are done. The PDF reader is being implemented; `read` on PDF files and `inspect-pdf`
-> currently report "not implemented" (exit code 3).
+> Excel, CSV and PDF readers (with `inspect-pdf`) are done.
 
 ## Why
 
@@ -107,14 +106,21 @@ catalog-engine journal --target demo/shop
 catalog-engine rollback <journal-id> --target demo/shop --actor alice
 ```
 
-Once the readers land, step 0 is reading the supplier file:
+Step 0 is reading the supplier file into a snapshot. `samples/` holds the 2026 list above as a workbook and as its
+CSV export, plus a separate typeset PDF price list in lira (details in [Reading Excel/CSV](#reading-excelcsv) and
+[Reading PDF price lists](#reading-pdf-price-lists)):
 
 ```bash
-catalog-engine read samples/northwind-2026.csv --profile samples/profiles/northwind-csv.json -o demo/2026.json
-catalog-engine inspect-pdf price-list.pdf --pages 5-7   # positioned lines, to help write a PDF profile
+catalog-engine read samples/northwind-2026.xlsx --profile samples/profiles/northwind-xlsx.json -o demo/2026.json
+catalog-engine read samples/northwind-2026.csv  --profile samples/profiles/northwind-csv.json  -o demo/2026-csv.json
+catalog-engine inspect-pdf samples/northwind-pricelist.pdf --pages 1   # positioned lines, to help write a PDF profile
+catalog-engine read samples/northwind-pricelist.pdf --profile samples/profiles/northwind-pdf.json -o demo/2026-pdf.json
 ```
 
-Exit codes: `0` success, `1` usage error, `2` refused or failed (conflicts, read errors), `3` not implemented yet.
+The two tabular reads exit with code 2 on purpose: the list repeats `NW 50`, a duplicate key is an error, and the
+snapshot is still written so the diff can show it as a blocked change.
+
+Exit codes: `0` success, `1` usage error, `2` refused or failed (conflicts, read errors).
 
 ### What the diff reports
 
@@ -163,114 +169,6 @@ public interface ITarget
 and throw `TargetConcurrencyException` otherwise; it may write either the field-level `changes` or the complete
 `ItemTransition.After` states. `JsonFileTarget` is the reference implementation.
 
-## Reading Excel/CSV
-
-The tabular readers turn a workbook (`.xlsx`, `.xlsm`, read with ClosedXML) or delimited text (`.csv`, `.tsv`,
-`.txt`, read with CsvHelper) into a snapshot. Both formats share one binder, so the same rules apply to a supplier's
-workbook and to its CSV export. `samples/` holds the fictional Northwind Seating 2026 list in both formats, with a
-profile each:
-
-```bash
-catalog-engine read samples/northwind-2026.xlsx --profile samples/profiles/northwind-xlsx.json -o demo/2026.json
-catalog-engine read samples/northwind-2026.csv  --profile samples/profiles/northwind-csv.json  -o demo/2026-csv.json
-catalog-engine diff samples/northwind-2025.snapshot.json demo/2026.json
-```
-
-Both reads exit with code 2: the list repeats `NW 50` on purpose, and a duplicate key is an error. The snapshot is
-still written, and the diff turns the duplicate into a blocked change. Both reads produce the same items as
-`samples/northwind-2026.snapshot.json` (a test keeps it that way).
-
-The workbook shows the layouts the reader is built for: two title rows, a two-row header (`PRODUCT CODE` merged down
-over rows 3 and 4, `PRICE (USD)` merged across `LIST / FABRIC / LEATHER`), series names merged over their rows, a
-formula price and a footnote. Its profile:
-
-```jsonc
-{
-  "kind": "tabular", "name": "northwind-seating-xlsx", "currency": "USD",
-  "sheet": "Price List",
-  "headerRow": 4,                    // the lower header row; titles merged down from row 3 still label it
-  "columns": {
-    "code": "PRODUCT CODE", "series": "SERIES", "name": "DESCRIPTION", "type": "TYPE",
-    "prices": { "List": "LIST", "Fabric": "FABRIC", "Leather": "LEATHER" },
-    "attributes": { "Color": "COLOR" }
-  },
-  "skip": [ "^\\*" ],                // the footnote under the table
-  "transforms": { "*": [ "trim", "collapse-spaces" ] }
-}
-```
-
-**Finding the columns**
-
-- The sheet is chosen by name (exact first, then ignoring case, spacing and Turkish letters) or by 1-based position;
-  the first sheet when omitted.
-- Headers are compared after folding case, whitespace (line breaks included) and accents, with the same rules as
-  keys: `ÜRÜN KODU`, `Ürün  Kodu` and `URUN KODU` are the same header, on any machine culture.
-- Every column the profile names must appear exactly once in the header row. A missing or ambiguous column is a
-  `layout-mismatch` error listing the headers that were found, and nothing is read: a partial column map would
-  produce items that look complete but silently lack a field.
-
-**Reading rows**
-
-- Rows below the header are read until the last used row. Rows whose mapped cells are all empty (blank lines,
-  notes in other columns, decoration) are ignored, and so are rows without a code and without a price (section
-  titles). A row with a price but no code is a `missing-code` warning.
-- `skip` rules match the code cell's text (trimmed, before transforms); matching rows are reported as `skipped`.
-- Transforms apply to the code and every text field. `defaults` fill fields that a row leaves empty, and transforms
-  apply to them too.
-- Prices are parsed with the profile's `decimalStyle` (`"₺22.001,50"`, `"$1,250.00"`, `"1.250,-"`). An empty cell
-  or `-` means "no price"; a row with no price at all is still an item (the diff flags it) plus a `no-prices`
-  warning. A currency marker that contradicts the profile's `currency` is an error.
-- The `SourceRef` of each item holds the row number and the row's text (cells joined with ` | ` for workbooks, the
-  raw record for CSV).
-
-**Workbook cells**
-
-- Formulas are read from the result saved in the file, which is what the supplier saw in Excel. Formulas without a
-  saved result (files written by tools that do not calculate) are calculated by ClosedXML and reported once as a
-  `formula-calculated` warning.
-- Numbers keep their stored value for prices, never the formatted text, and their displayed text for codes and text
-  fields, so a code formatted `00000` keeps its leading zeros. Values convert to `decimal` with Excel's 15
-  significant digits (`0.1 + 0.2` reads as `0.3`).
-- A merged range's value belongs to its first column and repeats down that column, so a series merged over five
-  rows applies to all five while a heading merged across the sheet does not leak into price columns. Merges that
-  start in or above the header row never fill data rows.
-- Error cells (`#N/A`, `#REF!`) are `invalid-price` errors in price columns, `missing-code` errors in the code column
-  and `cell-error` warnings in text columns.
-
-**CSV text**
-
-- Encoding: a byte order mark wins, then the profile's `encoding`, then UTF-8 if the bytes are valid UTF-8, otherwise
-  windows-1254 (Excel's "CSV" on a Turkish Windows), reported as `encoding-fallback`.
-- Delimiter: the profile's `delimiter`, otherwise whichever of `;`, `,` and tab splits the header row into the most
-  of the profile's column names. Counting separators would be fooled by `1.450,00` prices and commas in descriptions.
-- Row numbers count every line, blank ones included, so they match the row numbers Excel shows for the same file. A
-  quoted field may span lines. A stray quote inside a field (`12" wide`) is a `malformed-field` warning; a quote
-  that is never closed is a `malformed-field` error, because the lines after it were swallowed into one field.
-
-**Problems the tabular readers report**
-
-| Code | Severity | When |
-|---|---|---|
-| `layout-mismatch` | error | Sheet, header row or a mapped column not found, a header matching several columns, an empty sheet, or no items at all (diffed, an empty list would remove every product). |
-| `invalid-price` | error | A price cell that is not an amount; the problem carries the row and the raw cell text. |
-| `currency-mismatch` | error | A price marked with another currency than the profile's. |
-| `duplicate-key` | error | Two rows with the same normalized code; both rows stay in the snapshot. |
-| `missing-code` | error / warning | The code cell is an error value (error), or a row has a price but no code (warning). |
-| `malformed-field` | error / warning | A CSV quote that is never closed (error) or a stray quote (warning). |
-| `no-prices` | warning | A row with a code but no price in any price column. |
-| `cell-error`, `formula-calculated` | warning | An error value in a text column; formulas the reader had to calculate. |
-| `skipped`, `encoding-fallback` | info | A `skip` rule matched; a CSV file was decoded as windows-1254. |
-
-**Limitations**
-
-- One sheet and one header row per profile; a two-row header works through merged cells as shown above. Header
-  aliases (one column known by several names across editions) are not supported.
-- Legacy `.xls`, password-protected workbooks and `.ods` are not read; save as `.xlsx` first.
-- Hidden rows, columns and sheets are read like visible ones.
-- Currency symbols in Excel number formats are not checked; the profile's `currency` applies to numeric cells.
-- Prices come from the stored number, not the rounded display: a formula showing `1,234.57` that stores
-  `1234.5678` is read as `1234.5678`, and the diff shows it.
-
 ## Profiles
 
 A profile is a JSON document describing one supplier layout. Profiles are versioned (`"version": 1`), lenient
@@ -315,23 +213,250 @@ must exist exactly once. See [Reading Excel/CSV](#reading-excelcsv) for how rows
 
 The reader rebuilds visual lines from positioned words (grouped by baseline within `lineMergeTolerance`, ordered
 by x), so patterns are written against what the page looks like, not against the PDF's internal text order.
-Each line is then classified: ignored, section header, block header, item row, or other.
+Each line is then classified, in this order: ignored, section header, block header, item row, or other text.
+See [Reading PDF price lists](#reading-pdf-price-lists) for the workflow.
 
 | Property | Type | Default | Description |
 |---|---|---|---|
 | `pages` | page list | all | e.g. `"5-7,9"` or `"12-"`. |
 | `lineMergeTolerance` | points | `2.0` | Baseline distance within which words form one line. |
 | `columnGap` | points | – | Wider gaps become `\t` in the rebuilt line, so patterns can split on columns. |
+| `regions` | [{ minX, maxX }] | `[]` | Vertical bands read one after another, for pages with price tables side by side. Words outside every band are not read; bands must not overlap. |
 | `row.pattern` | regex | required | Over the whole line. Named groups `code` (required), `name` (alias `desc`), `type`, `series`. |
 | `row.prices` | { group: point } | required | Price groups. A line without at least one parsed price is not an item, so captions that repeat a code are ignored. |
 | `row.attributes` | { group: attribute } | `{}` | Extra captured groups. |
-| `columns` | [{ name, minX, maxX }] | `[]` | Optional anchors: the words of a matched row whose centre falls in the range replace the group with the same name. |
+| `columns` | [{ name, minX, maxX }] | `[]` | Optional anchors: the words of a matched row whose centre falls in `[minX, maxX)` replace the group with the same name (an empty range clears it). |
 | `section` | header rule | – | e.g. series headings; `field` defaults to `series`. |
 | `block` | header rule | – | e.g. a material line; `field` is required (`"attr:Material"`). Reset by each section. |
 | `ignore` | regex[] | `[]` | Footers, URLs, page numbers. |
 
 A header rule is `{ "pattern": "...", "field": "...", "minFontSize": 14, "maxFontSize": 30 }`; its text (group
 `value`, or the whole match) is carried into the following rows until the next header of the same rule.
+
+## Reading Excel/CSV
+
+The tabular readers turn a workbook (`.xlsx`, `.xlsm`, read with ClosedXML) or delimited text (`.csv`, `.tsv`,
+`.txt`, read with CsvHelper) into a snapshot. Both formats share one binder, so the same rules apply to a supplier's
+workbook and to its CSV export. `samples/` holds the fictional Northwind Seating 2026 list in both formats, with a
+profile each:
+
+```bash
+catalog-engine read samples/northwind-2026.xlsx --profile samples/profiles/northwind-xlsx.json -o demo/2026.json
+catalog-engine read samples/northwind-2026.csv  --profile samples/profiles/northwind-csv.json  -o demo/2026-csv.json
+catalog-engine diff samples/northwind-2025.snapshot.json demo/2026.json
+```
+
+Both reads exit with code 2: the list repeats `NW 50` on purpose, and a duplicate key is an error. The snapshot is
+still written, and the diff turns the duplicate into a blocked change. Both reads produce the same items as
+`samples/northwind-2026.snapshot.json` (a test keeps it that way).
+
+The workbook shows the layouts the reader is built for: two title rows, a two-row header (`PRODUCT CODE` merged down
+over rows 3 and 4, `PRICE (USD)` merged across `LIST / FABRIC / LEATHER`), series names merged over their rows, a
+formula price and a footnote. Its profile:
+
+```jsonc
+{
+  "kind": "tabular", "name": "northwind-seating-xlsx", "currency": "USD",
+  "sheet": "Price List",
+  "headerRow": 4,                    // the lower header row; titles merged down from row 3 still label it
+  "columns": {
+    "code": "PRODUCT CODE", "series": "SERIES", "name": "DESCRIPTION", "type": "TYPE",
+    "prices": { "List": "LIST", "Fabric": "FABRIC", "Leather": "LEATHER" },
+    "attributes": { "Color": "COLOR" }
+  },
+  "skip": [ "^\\*" ],                // the footnote under the table
+  "transforms": { "*": [ "trim", "collapse-spaces" ] }
+}
+```
+
+### Finding the columns
+
+- The sheet is chosen by name (exact first, then ignoring case, spacing and Turkish letters) or by 1-based position;
+  the first sheet when omitted.
+- Headers are compared after folding case, whitespace (line breaks included) and accents, with the same rules as
+  keys: `ÜRÜN KODU`, `Ürün  Kodu` and `URUN KODU` are the same header, on any machine culture.
+- Every column the profile names must appear exactly once in the header row. A missing or ambiguous column is a
+  `layout-mismatch` error listing the headers that were found, and nothing is read: a partial column map would
+  produce items that look complete but silently lack a field.
+
+### Reading rows
+
+- Rows below the header are read until the last used row. Rows whose mapped cells are all empty (blank lines,
+  notes in other columns, decoration) are ignored, and so are rows without a code and without a price (section
+  titles). A row with a price but no code is a `missing-code` warning.
+- `skip` rules match the code cell's text (trimmed, before transforms); matching rows are reported as `skipped`.
+- Transforms apply to the code and every text field. `defaults` fill fields that a row leaves empty, and transforms
+  apply to them too.
+- Prices are parsed with the profile's `decimalStyle` (`"₺22.001,50"`, `"$1,250.00"`, `"1.250,-"`). An empty cell
+  or `-` means "no price"; a row with no price at all is still an item (the diff flags it) plus a `no-prices`
+  warning. A currency marker that contradicts the profile's `currency` is an error.
+- The `SourceRef` of each item holds the row number and the row's text (cells joined with ` | ` for workbooks, the
+  raw record for CSV).
+
+### Workbook cells
+
+- Formulas are read from the result saved in the file, which is what the supplier saw in Excel. Formulas without a
+  saved result (files written by tools that do not calculate) are calculated by ClosedXML and reported once as a
+  `formula-calculated` warning.
+- Numbers keep their stored value for prices, never the formatted text, and their displayed text for codes and text
+  fields, so a code formatted `00000` keeps its leading zeros. Values convert to `decimal` with Excel's 15
+  significant digits (`0.1 + 0.2` reads as `0.3`).
+- A merged range's value belongs to its first column and repeats down that column, so a series merged over five
+  rows applies to all five while a heading merged across the sheet does not leak into price columns. Merges that
+  start in or above the header row never fill data rows.
+- Error cells (`#N/A`, `#REF!`) are `invalid-price` errors in price columns, `missing-code` errors in the code column
+  and `cell-error` warnings in text columns.
+
+### CSV text
+
+- Encoding: a byte order mark wins, then the profile's `encoding`, then UTF-8 if the bytes are valid UTF-8, otherwise
+  windows-1254 (Excel's "CSV" on a Turkish Windows), reported as `encoding-fallback`.
+- Delimiter: the profile's `delimiter`, otherwise whichever of `;`, `,` and tab splits the header row into the most
+  of the profile's column names. Counting separators would be fooled by `1.450,00` prices and commas in descriptions.
+- Row numbers count every line, blank ones included, so they match the row numbers Excel shows for the same file. A
+  quoted field may span lines. A stray quote inside a field (`12" wide`) is a `malformed-field` warning; a quote
+  that is never closed is a `malformed-field` error, because the lines after it were swallowed into one field.
+
+### What the tabular readers report
+
+| Code | Severity | When |
+|---|---|---|
+| `layout-mismatch` | error | Sheet, header row or a mapped column not found, a header matching several columns, an empty sheet, or no items at all (diffed, an empty list would remove every product). |
+| `invalid-price` | error | A price cell that is not an amount; the problem carries the row and the raw cell text. |
+| `currency-mismatch` | error | A price marked with another currency than the profile's. |
+| `duplicate-key` | error | Two rows with the same normalized code; both rows stay in the snapshot. |
+| `missing-code` | error / warning | The code cell is an error value (error), or a row has a price but no code (warning). |
+| `malformed-field` | error / warning | A CSV quote that is never closed (error) or a stray quote (warning). |
+| `no-prices` | warning | A row with a code but no price in any price column. |
+| `cell-error`, `formula-calculated` | warning | An error value in a text column; formulas the reader had to calculate. |
+| `skipped`, `encoding-fallback` | info | A `skip` rule matched; a CSV file was decoded as windows-1254. |
+
+### Limitations
+
+- One sheet and one header row per profile; a two-row header works through merged cells as shown above. Header
+  aliases (one column known by several names across editions) are not supported.
+- Legacy `.xls`, password-protected workbooks and `.ods` are not read; save as `.xlsx` first.
+- Hidden rows, columns and sheets are read like visible ones.
+- Currency symbols in Excel number formats are not checked; the profile's `currency` applies to numeric cells.
+- Prices come from the stored number, not the rounded display: a formula showing `1,234.57` that stores
+  `1234.5678` is read as `1234.5678`, and the diff shows it.
+
+## Reading PDF price lists
+
+A typeset price list is a picture of a table, not a table. The PDF stores positioned glyphs in whatever order the
+producer drew them (often all codes first, then all prices), photo captions repeat product codes, series names
+appear once above many rows, and the same layout spans hundreds of pages with images. The PDF reader handles this
+in three steps:
+
+```mermaid
+flowchart LR
+    P[PDF page] -->|PdfPig words<br/>x, baseline, font size| L[Lines<br/>grouped by baseline,<br/>ordered by x]
+    L --> C{Classify}
+    C -->|ignore| X[dropped]
+    C -->|section / block| H[header text carried<br/>into following rows]
+    C -->|row + at least one price| I[CatalogItem<br/>with page, line, raw text]
+    C -->|row without price| N[not an item<br/>info: no-prices]
+    H -.-> I
+```
+
+1. **Rebuild lines.** Words whose baselines lie within `lineMergeTolerance` (2pt by default) of a line's mean
+   baseline join it; the line's text is its words left to right. Each word keeps its x range, so column anchors
+   and regions can select words by position. A word printed twice at the same spot (fake bold) is kept once.
+2. **Classify each line**, in this order: `ignore` patterns, the `section` rule, the `block` rule, the row pattern.
+   Header rules can require a font size, so a 9pt mention of "ARIA SERIES" in body text does not start a series.
+3. **Build items.** Section text, then block text, fill their fields in the following rows, across page breaks,
+   until the next header (a section also clears the block). Values captured by the row itself win over carried
+   headers, which win over `defaults`. A matched line needs at least one parsed price to become an item; photo
+   captions and "price on request" rows are reported as `no-prices` (info) and skipped.
+
+Pages are parsed one at a time and nothing of a page is kept once its lines are read. On a 300-page, 109 MB
+image-heavy test file, live memory stayed flat at the size of the file itself (which `SourceDocument` holds once to
+hash it) plus under 10 MB, and the 7,500 rows were read in about a second.
+
+### Writing a profile
+
+The sample `samples/northwind-pricelist.pdf` is a fabricated two-page price list with photo captions, three
+series, upholstery blocks, three price grades, Turkish-style thousands separators ("22.001") and a section that
+runs across the page break. Its profile is [`samples/profiles/northwind-pdf.json`](samples/profiles/northwind-pdf.json),
+and `dotnet run --project samples/generator` rebuilds the PDF.
+
+**1. Look at the rebuilt lines.** `inspect-pdf` prints every line with its page line number (`r.7` is what ends up in
+`source.row`), baseline `y`, largest font size, text, and each word's x range:
+
+```text
+$ catalog-engine inspect-pdf samples/northwind-pricelist.pdf --pages 1
+r.4   y= 610.00  size=16.0  ARIA SERIES
+      x: 40.00-79.10 ARIA | 83.55-142.24 SERIES
+r.7   y= 556.00  size= 9.0  NW 01 Aria task chair 22.001 23.500 25.250
+      x: 40.00-54.99 NW | 57.50-67.50 01 | 95.00-111.00 Aria | ... | 352.48-380.00 22.001 | 422.48-450.00 23.500 | 492.48-520.00 25.250
+```
+
+Coordinates are PDF points from the bottom-left corner (an A4 page is 595 x 842). `--tolerance 3` tries a looser
+line merge.
+
+**2. Write the rules** against those lines: a row pattern with a `code` group and price groups, header rules for
+series and material lines (with `minFontSize` where body text could look the same), `ignore` for footers.
+
+**3. Check what the profile makes of every line** by passing it to `inspect-pdf`. It uses the profile's pages,
+tolerance, column gap and regions, labels each line and shows the exact fields the reader would store:
+
+```text
+$ catalog-engine inspect-pdf samples/northwind-pricelist.pdf --profile samples/profiles/northwind-pdf.json
+r.4   y= 610.00  size=16.0  section   ARIA SERIES
+      -> series: ARIA
+r.7   y= 556.00  size= 9.0  item      NW 01 Aria task chair 22.001 23.500 25.250
+      -> attr:Brand: Northwind Seating | attr:Material: Fabric | code: NW 01 | name: Aria task chair | price:A: 22001 | price:B: 23500 | price:C: 25250 | series: ARIA
+r.12  y= 603.00  size= 9.0  no-price  NW 23 Cove lounge chair, price on request - - -
+...
+Lines by label: text 10, ignored 2, section 3, block 4, item 12, no-price 1, skipped 1
+```
+
+Labels are `text`, `ignored`, `section`, `block`, `item`, `no-price`, `skipped` (a `skip` rule matched the code)
+and `rejected` (an error, printed under the line with `!!`). The inspection and the reader share one code path, so
+what is shown is what `read` produces.
+
+**4. Read**: `catalog-engine read samples/northwind-pricelist.pdf --profile samples/profiles/northwind-pdf.json -o demo/2026-pdf.json`.
+
+### When the layout fights back
+
+- **Columns that a regex cannot split.** An empty price cell makes a lazy pattern shift the next number into the
+  wrong column. Add `columns` anchors: within a matched row, the words whose centre lies in an anchor's x range
+  replace the group of the same name. A row can even take every field from anchors and use the pattern only to
+  recognise rows (`"pattern": "^NW \\d{2}\\b"`). `columnGap` is the lighter alternative: wide gaps become `\t`, so the
+  pattern can split on tabs.
+- **Two price tables side by side.** One visual line then holds a row of each table, and a lazy pattern will
+  swallow the right-hand row into the left-hand description. Declare `regions`, for example
+  `[{ "minX": 0, "maxX": 297.5 }, { "minX": 297.5, "maxX": 595 }]`: the left band is read top to bottom, then the
+  right band, each with its own headers.
+- **Captions and repeated codes.** Make price groups specific (`[\d.]+,\d{2}` rather than `\S+`) so a caption
+  such as "NW 01 NW 02" cannot pass a code off as a price. A code that appears twice with prices is reported as
+  `duplicate-key`, never merged.
+
+### What the PDF reader reports
+
+| Code | Severity | When |
+|---|---|---|
+| `no-prices` | info | A line matched `row.pattern` but has no price (captions, "on request"); not an item. |
+| `skipped` | info | A row whose raw code matches a `skip` pattern; its prices are not even parsed. |
+| `invalid-price` | error | A price group holds text that is not a valid amount (e.g. `1,3900.00`), or two groups give one price point different amounts. The row is left out. |
+| `currency-mismatch` | error | A price carries a currency marker (`$`, `TL`, `EUR`...) other than the profile's. The row is left out. |
+| `missing-code` | error | A priced row has no code (usually an anchor in the wrong place). |
+| `layout-mismatch` | error | No item rows at all, or `pages` selects no page. An empty snapshot would otherwise diff as "everything removed". |
+| `layout-mismatch` | warning | `pages` reaches beyond the last page; the existing pages are read. |
+| `duplicate-key` | error | The same key on two rows (from the shared snapshot builder). |
+
+A file that is not a readable PDF, an invalid profile and a pattern that runs into the one-second regex timeout
+are exceptions (`read` exits with 2) rather than problems.
+
+### Limitations
+
+- Text must be in the PDF: scanned price lists need OCR first.
+- Only horizontal text is read; rotated words (stamps, vertical labels) are dropped.
+- Header text is carried only from pages that are read: with `"pages": "5-7"`, a series heading on page 4 is not
+  known on page 5.
+- The PDF is held in memory once (for its SHA-256); pages are parsed one at a time.
+- Tests embed a generated TrueType font to cover Turkish letters and "₺", because PdfPig's standard 14 fonts cannot
+  encode them. The bundled sample uses Helvetica and is therefore ASCII only.
 
 ## Design decisions
 

@@ -15,7 +15,6 @@ public static partial class ReaderFactory
 
     /// <summary>Returns the reader for <paramref name="profile"/> and the file's extension.</summary>
     /// <exception cref="CatalogEngineException">The profile kind and the file type do not fit together.</exception>
-    /// <exception cref="NotImplementedException">The reader for this format has not been implemented yet.</exception>
     public static ICatalogReader Create(CatalogProfile profile, string fileName)
     {
         ArgumentNullException.ThrowIfNull(profile);

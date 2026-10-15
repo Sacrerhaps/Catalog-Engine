@@ -1,5 +1,7 @@
 using CatalogEngine.Profiles;
 using CatalogEngine.Readers;
+using CatalogEngine.Readers.Pdf;
+using CatalogEngine.Readers.Tabular;
 
 namespace CatalogEngine.Tests.Readers;
 
@@ -13,6 +15,21 @@ public class ReaderFactoryTests
         { "kind": "pdf", "name": "northwind-pdf", "currency": "USD",
           "row": { "pattern": "^(?<code>NW \\d+) (?<p>\\S+)$", "prices": { "p": "List" } } }
         """);
+
+    [Theory]
+    [InlineData("list.xlsx", typeof(ExcelReader))]
+    [InlineData("LIST.XLSM", typeof(ExcelReader))]
+    [InlineData("list.csv", typeof(CsvReader))]
+    [InlineData("list.tsv", typeof(CsvReader))]
+    [InlineData("list.txt", typeof(CsvReader))]
+    public void Tabular_profiles_pick_the_reader_by_extension(string file, Type reader) =>
+        Assert.IsType(reader, ReaderFactory.Create(Tabular, file));
+
+    [Theory]
+    [InlineData("list.pdf")]
+    [InlineData("List.PDF")]
+    public void Pdf_profiles_read_pdf_files(string file) =>
+        Assert.IsType<PdfReader>(ReaderFactory.Create(Pdf, file));
 
     [Theory]
     [InlineData("list.pdf", "pdf")]

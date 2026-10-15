@@ -3,4 +3,5 @@
   <Project Path="CatalogEngine.Core/CatalogEngine.Core.csproj" />
   <Project Path="CatalogEngine.Readers/CatalogEngine.Readers.csproj" />
   <Project Path="CatalogEngine.Tests/CatalogEngine.Tests.csproj" />
+  <Project Path="../samples/generator/SampleGenerator.csproj" />
 </Solution>
