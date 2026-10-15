@@ -149,7 +149,8 @@ public sealed record PdfProfile : CatalogProfile
         {
             foreach (var group in keys)
             {
-                if (IsNumbered(group))
+                // An anchor is not a regex group, so an anchor named "1" is read like any other.
+                if (IsNumbered(group) && !anchorNames.Contains(group))
                 {
                     errors.Add($"{mapping}: '{group}' is a numbered group, and numbered groups are not read. Give the group a name in row.pattern, (?<name>...), and map that name.");
                 }
@@ -221,6 +222,15 @@ public sealed record PdfRowRule
     /// <c>code</c> group also defines what a code looks like: a second code on the same line rejects the row.
     /// </summary>
     public required string Pattern { get; init; }
+
+    /// <summary>
+    /// Accept code-shaped words inside the row's text fields (name, type, series, attributes), such as "sold with
+    /// NW 02" or a dimension like "1600" under a four-digit code. Off by default, because a second row swallowed by a
+    /// lazy name group looks exactly like that. A line is still refused when the pattern matches again after the row,
+    /// when the text up to a word of a text field is itself a complete row, or when a code-shaped word sits in text
+    /// that no field reads.
+    /// </summary>
+    public bool AllowCodesInText { get; init; }
 
     /// <summary>
     /// Group (or column anchor) name → price point. A row whose price cells are all empty is still an item, read

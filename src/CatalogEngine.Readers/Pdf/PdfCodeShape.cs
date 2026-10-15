@@ -58,9 +58,9 @@ internal sealed class PdfCodeShape
         }
     }
 
-    /// <summary>Every non-empty code-shaped run in <paramref name="text"/>, left to right.</summary>
-    public IEnumerable<string> FindIn(string text) =>
-        _anywhere.Matches(text).Where(m => !string.IsNullOrWhiteSpace(m.Value)).Select(m => m.Value);
+    /// <summary>Every non-empty code-shaped run in <paramref name="text"/> with its position, left to right.</summary>
+    public IEnumerable<(int Index, string Value)> Locate(string text) =>
+        _anywhere.Matches(text).Where(m => !string.IsNullOrWhiteSpace(m.Value)).Select(m => (m.Index, m.Value));
 
     /// <summary>The non-empty code-shaped run that <paramref name="text"/> starts with, if any.</summary>
     public string? AtStart(string text) =>

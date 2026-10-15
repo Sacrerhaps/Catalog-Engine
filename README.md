@@ -226,6 +226,7 @@ See [Reading PDF price lists](#reading-pdf-price-lists) for the workflow.
 | `row.pattern` | regex | required | Over the whole line. Named groups `code` (required), `name` (alias `desc`), `type`, `series`; every other named group must be mapped below. The body of `code` also defines what a code looks like (see [two rows on one line](#when-the-layout-fights-back)). |
 | `row.prices` | { group: point } | required | Price groups (named, not numbered). A row whose price cells are all empty is still an item, read without prices and reported, so a "price on request" product is not mistaken for a removed one. |
 | `row.attributes` | { group: attribute } | `{}` | Extra captured groups. |
+| `row.allowCodesInText` | bool | `false` | Accept code-shaped words inside names and other text fields ("sold with NW 02", or a dimension such as `1600` under four-digit codes). A line is still refused when the text before such a word is a complete row. |
 | `columns` | [{ name, minX, maxX }] | `[]` | Optional anchors: the words of a matched row whose centre falls in `[minX, maxX)` replace the group with the same name (an empty range clears it). Each anchor must be named after a field or a mapped group. |
 | `section` | header rule | – | e.g. series headings; `field` defaults to `series`. |
 | `block` | header rule | – | e.g. a material line; `field` is required (`"attr:Material"`). Reset by each section. |
@@ -434,20 +435,30 @@ The inspection and the reader share one code path, so what is shown is what `rea
   pattern can split on tabs.
 - **Two price tables side by side.** One visual line then holds a row of each table. Read as one row, the
   right-hand row would vanish into the left-hand description, so the reader refuses such a line: every code on it
-  gets a `multiple-rows-in-line` error and nothing on it is read. A second row is recognised when `row.pattern`
-  matches again after the first match, or when a word outside the `code` group looks like a code, meaning it
-  matches the body of the `code` group (before or after the match, or inside the name, type, series or an
-  attribute). Declare `regions`, for example `[{ "minX": 0, "maxX": 297.5 }, { "minX": 297.5, "maxX": 595 }]`: the
-  left band is read top to bottom, then the right band, each with its own headers. Because the code group doubles as
-  the definition of a code, keep it specific (`NW[- ]\d{2}` rather than `\S+`): a group that matches ordinary words
-  rejects every row whose name contains one.
+  gets a `multiple-rows-in-line` error and nothing on it is read. A second row is recognised when:
+  - `row.pattern` matches again after the first match, or, with `columns`, in words left or right of every anchor;
+  - a word that no field reads looks like a code, meaning it matches the body of the `code` group (before or after
+    the match, or inside it but outside every capture and anchor, as with a pattern ending in `.*`);
+  - a word inside the name, type, series or an attribute looks like a code;
+  - the text up to a word of the name (or another text field) is a complete row with at least two price cells, which
+    catches a right-hand row whose code has another shape (`NW-51`) or that has no code at all.
+
+  Declare `regions`, for example `[{ "minX": 0, "maxX": 297.5 }, { "minX": 297.5, "maxX": 595 }]`: the left band is
+  read top to bottom, then the right band, each with its own headers. Because the code group doubles as the
+  definition of a code, keep it specific (`NW[- ]\d{2}` rather than `\S+`): a group that matches ordinary words
+  rejects every row whose name contains one. Where names really contain codes (numeric codes next to dimensions such
+  as `1001 Desk 1600 mm`, or "sold with NW 02"), set `row.allowCodesInText`: a code-shaped word in a text field is
+  then accepted unless the text before it is a complete row. Likewise keep price groups specific (`[\d.]+,\d{2}`
+  rather than `[\d.,]+`): a name holding as many price-shaped numbers as a row has prices reads as a complete row.
 - **Captions and repeated codes.** Make the price cells required (`[\d.]+,\d{2}|-` rather than optional groups)
   so a caption such as "NW 01 Aria" is not a row. Lines that start with a code but do not match `row.pattern` are
   reported as `possible-row` warnings; once checked, add them to `ignore` (the sample profile does this for its
   photo captions). A code that appears twice with prices is reported as `duplicate-key`, never merged.
 - **Cells printed without a gap.** When two price cells nearly touch, the PDF yields one word ("1.250,001.300,00").
-  Any word made of two or more well-formed amounts is a `glued-prices` error, on a row or on a line the pattern did
-  not match, so the row is never dropped as plain text or read with shifted columns.
+  Any word made of two or more well-formed amounts of one kind is a `glued-prices` error, on a row or on a line the
+  pattern did not match, so the row is never dropped as plain text or read with shifted columns. Amounts count with
+  two decimals or as whole amounts with thousands groups (`1.2501.300`), and with a currency sign or `TL` before or
+  after each (`1.250,00₺1.300,00₺`).
 
 ### What the PDF reader reports
 
@@ -457,7 +468,7 @@ The inspection and the reader share one code path, so what is shown is what `rea
 | `skipped` | info | A row whose raw code matches a `skip` pattern; its prices are not even parsed. |
 | `invalid-price` | error | A price group holds text that is not a valid amount (e.g. `1,3900.00`), or two groups give one price point different amounts. The row is left out. |
 | `currency-mismatch` | error | A price carries a currency marker (`$`, `TL`, `EUR`...) other than the profile's. The row is left out. |
-| `multiple-rows-in-line` | error | One line holds more than one row; one error per code on the line, nothing on it is read. Use `regions`, or a more specific `code` group. |
+| `multiple-rows-in-line` | error | One line holds more than one row; one error per row on the line (keyed when the row's code is known), nothing on it is read. Use `regions`, a more specific `code` or price group, or `row.allowCodesInText`. |
 | `glued-prices` | error | A word made of several amounts printed without a gap (`1.250,001.300,00`); nothing on the line is read. |
 | `missing-code` | error / warning | A row with a price but no code (error), or with neither (warning); usually an anchor in the wrong place. |
 | `possible-row` | warning | A line that starts with a code but does not match `row.pattern` (a caption, or a row whose layout changed). Add it to `ignore` once checked. |
@@ -476,9 +487,13 @@ such as `dsc`), and a named group in `row.pattern` that is neither a field, mapp
 ### Limitations
 
 - Text must be in the PDF: scanned price lists need OCR first.
-- A name or note that legitimately mentions another code ("sold with NW 02") is refused as `multiple-rows-in-line`;
-  there is no per-profile switch to accept it. Inline options for the code shape are taken from the start of
-  `row.pattern` only (`(?i)^...`), and a `code` group with a back-reference to another group is a profile error.
+- A name or note that legitimately mentions another code ("sold with NW 02") is refused as `multiple-rows-in-line`
+  unless the profile sets `row.allowCodesInText`. With that switch, and in rows with a single price cell, a
+  right-hand row is only caught by its code or by the anchors: a second row inside a name, with no code-shaped word
+  and with a one-price layout (`NW 01 Aria 1.250 Armrest kit 120`), looks exactly like a name containing a number
+  (`NW 01 Desk 1600 mm 1.250`). Use `regions` for side-by-side tables. Inline options for the code shape are taken
+  from the start of `row.pattern` only (`(?i)^...`), and a `code` group with a back-reference to another group is a
+  profile error.
 - Only horizontal text is read; rotated words (stamps, vertical labels) are dropped.
 - Header text is carried only from pages that are read: with `"pages": "5-7"`, a series heading on page 4 is not
   known on page 5.

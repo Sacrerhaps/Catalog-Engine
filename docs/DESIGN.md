@@ -202,19 +202,33 @@ rejected because headers would still mix between the tables.
 **One line, one row.** When a page needs regions but the profile has none, a line holds a row of each table, and a
 lazy description group happily swallows the right-hand row: the left product gets the right one's name and prices,
 and the right one disappears. The reader therefore checks every matched row for a second one: `row.pattern`
-matching again after the first match, or a code-shaped word outside the code group (before or after the match, or
-in any captured text field). "Code-shaped" is defined by the profile itself, as the body of its `code` group,
-rather than by a built-in guess: the author controls it, and a group too loose to tell codes from words fails
-loudly on the first row instead of quietly on the hundredth. Such a line is an error for every code on it, and
-none of it is read.
+matching again after the first match (or, with anchors, in words beyond the anchored table), or a code-shaped word
+outside the code group (in text no field reads, or in any captured text field). "Code-shaped" is defined by the
+profile itself, as the body of its `code` group, rather than by a built-in guess: the author controls it, and a
+group too loose to tell codes from words fails loudly on the first row instead of quietly on the hundredth. Such a
+line is an error for every row on it, and none of it is read.
+
+Codes alone miss a right-hand row whose code has another shape (`NW-51` next to `NW 01`) or that has none ("Armrest
+kit"), and those cases publish wrong prices rather than lose a row. So the reader also asks whether the text up to a
+word of the name is already a complete row: the profile's own pattern, matched against that prefix, finding at least
+two price cells inside what the full match calls the name. A name rarely holds as many price-shaped numbers as a row
+has prices, and when it does the remedy is a more specific price group. One price cell is not enough evidence: "Desk
+1600 mm 1.250" and "Aria 1.250 Armrest kit 120" have the same shape, so one-price layouts rely on the code checks and
+on `regions`.
+
+Some catalogues do mention codes in names, or use numeric codes next to dimensions. `row.allowCodesInText` accepts a
+code-shaped word inside a text field, but only where the text before it is not a complete row, so the switch does not
+let a side-by-side line through when the left row is complete. Text that no field reads is checked either way: a
+pattern ending in `.*` with column anchors otherwise consumes the right-hand table without reading or reporting it.
 
 **Partial rows are not published.** A row with an unreadable price, a currency marker that contradicts the profile,
 or a price point read twice with different amounts produces an error and no item. Keeping the row with fewer
 prices would turn a reading problem into a "price removed" change. Price cells printed so close together that the
 PDF library returns one word ("1.250,001.300,00") are an error too, whether or not the line matched the pattern: a
 strict pattern would otherwise turn the row into plain text, and a loose one would shift its columns. A word only
-counts as glued when every part is a well-formed amount with the same separators, so a malformed single amount is
-still reported as `invalid-price`. Every such error carries the row's key, so the product it concerns is known.
+counts as glued when every part is a well-formed amount of one kind with the same separators (all with two decimals,
+or all whole amounts with thousands groups, each optionally marked with a currency before or after it), so a
+malformed single amount is still reported as `invalid-price`. Every such error carries the row's key, so the product it concerns is known.
 A read that yields no items at all is an error too: an empty snapshot would diff as "every product removed".
 
 **What the author sees is what the reader does.** `inspect-pdf --profile` and the reader run the same

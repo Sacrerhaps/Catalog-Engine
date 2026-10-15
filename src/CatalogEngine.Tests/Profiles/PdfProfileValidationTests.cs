@@ -25,6 +25,17 @@ public class PdfProfileValidationTests
     }
 
     [Fact]
+    public void An_anchor_may_have_a_name_made_of_digits()
+    {
+        // Anchors are not regex groups: a price column anchored as "1" is read like any other anchor.
+        var profile = (PdfProfile)ProfileLoader.Parse(Profile(
+            """{ "pattern": "^(?<code>NW \\d{2})\\b", "prices": { "1": "A" } }""",
+            """[ { "name": "1", "minX": 300, "maxX": 400 } ]"""));
+
+        Assert.Equal("A", profile.Row.Prices["1"]);
+    }
+
+    [Fact]
     public void Column_anchors_must_feed_a_field_or_a_mapped_group()
     {
         var errors = Errors(Profile(

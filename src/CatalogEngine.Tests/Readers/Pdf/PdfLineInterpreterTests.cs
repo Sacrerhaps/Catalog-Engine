@@ -364,6 +364,99 @@ public class PdfLineInterpreterTests
         Assert.Contains("NW 51", outcome.Problems[0].Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("NW 01 Aria 1.250,00 1.300,00 -", "Armrest kit 120,00 130,00 140,00", null)]        // the second row has no code
+    [InlineData("NW 01 Aria 1.250,00 1.300,00 -", "NW-51 Fjord 2.100,00 2.200,00 2.300,00", null)]  // its code does not fit the code group
+    [InlineData("NW 01 Aria 1.250,00 1.300,00 -", "120,00 130,00 140,00", null)]                     // prices only
+    [InlineData("NW 05 Lumen - - -", "Armrest kit 120,00 130,00 140,00", null)]                       // the first row is price on request
+    [InlineData("NW 01 Aria 1.250,00 1.300,00 -", "NW 51 Fjord 2.100,00 2.200,00 2.300,00", "NW 51")]
+    public void A_complete_row_inside_a_text_field_rejects_the_line_whatever_follows_it(string left, string right, string? secondKey)
+    {
+        // Without the check, the description swallows the left row's prices and the left code gets the right prices.
+        var line = SideBySide(left, right);
+
+        var outcome = Interpreter(GradeRows).Interpret(line);
+
+        Assert.Equal(PdfLineRole.Rejected, outcome.Role);
+        Assert.Null(outcome.Item);
+        Assert.All(outcome.Problems, p => Assert.Equal((PdfProblemCodes.MultipleRowsInLine, ProblemSeverity.Error), (p.Code, p.Severity)));
+        Assert.Equal([left[..5], secondKey], outcome.Problems.Select(p => p.Key));
+        Assert.Contains(secondKey ?? right, outcome.Problems[0].Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(GradeRows, "NW 01 Desk 1600 mm 1.250,00 1.300,00 1.400,00", "Desk 1600 mm")]
+    [InlineData(GradeRows, "NW 01 Desk 160 80 1.250,00 1.300,00 1.400,00", "Desk 160 80")]
+    [InlineData(LooseRows, "NW 01 Desk 1600 mm 1.250", "Desk 1600 mm")]
+    [InlineData(TrailingType, "NW 01 1.250,00 stool, oak 45 cm", null)]
+    public void Numbers_in_a_name_that_do_not_complete_a_row_are_part_of_the_name(string profile, string text, string? name)
+    {
+        var outcome = Interpreter(profile).Interpret(Words.Line(text));
+
+        Assert.Equal(PdfLineRole.Item, outcome.Role);
+        Assert.Empty(outcome.Problems);
+        Assert.Equal(name, outcome.Item!.Name);
+    }
+
+    private const string TrailingType = """
+        { "kind": "pdf", "name": "p", "currency": "TRY", "decimalStyle": "decimalComma",
+          "row": { "pattern": "^(?<code>NW \\d{2}) (?<a>[\\d.]+,\\d{2}) (?<type>.+)$", "prices": { "a": "List" } } }
+        """;
+
+    [Theory]
+    [InlineData("^(?<code>NW \\\\d{2}) .*$", """{ "name": "desc", "minX": 90, "maxX": 140 }""", "NW 51")]
+    [InlineData("^NW \\\\d{2}\\\\b.*$", """{ "name": "code", "minX": 0, "maxX": 90 }, { "name": "desc", "minX": 90, "maxX": 140 }""", null)]
+    public void A_row_in_text_that_no_field_reads_rejects_the_line(string pattern, string textAnchors, string? secondKey)
+    {
+        // The anchors cover the left table only; the pattern's ".*" consumes the right-hand row without reading it.
+        var interpreter = Interpreter($$"""
+            { "kind": "pdf", "name": "p", "currency": "TRY", "decimalStyle": "decimalComma",
+              "row": { "pattern": "{{pattern}}", "prices": { "a": "A", "b": "B", "c": "C" } },
+              "columns": [ {{textAnchors}}, { "name": "a", "minX": 140, "maxX": 190 }, { "name": "b", "minX": 190, "maxX": 240 }, { "name": "c", "minX": 240, "maxX": 300 } ] }
+            """);
+        var left = Words.Layout("NW 01", 40).Concat(Words.Layout("Aria", 100)).Concat(Words.Layout("1.250,00", 145))
+            .Concat(Words.Layout("1.300,00", 195)).Concat(Words.Layout("-", 260)).ToList();
+        var right = Words.Layout("NW 51", 320, 700.8).Concat(Words.Layout("Fjord", 360, 700.8)).Concat(Words.Layout("2.100,00 2.200,00 2.300,00", 400, 700.8));
+
+        var single = interpreter.Interpret(PdfLineBuilder.Build(1, left).Single());
+        var twoRows = interpreter.Interpret(PdfLineBuilder.Build(1, left.Concat(right)).Single());
+
+        Assert.Equal(PdfLineRole.Item, single.Role);
+        Assert.Equal((1250m, 1300m), (single.Item!.Prices["A"], single.Item.Prices["B"]));
+        Assert.Equal(PdfLineRole.Rejected, twoRows.Role);
+        Assert.Null(twoRows.Item);
+        Assert.Equal(["NW 01", secondKey], twoRows.Problems.Select(p => p.Key));
+        Assert.All(twoRows.Problems, p => Assert.Equal(PdfProblemCodes.MultipleRowsInLine, p.Code));
+        Assert.Contains("'NW 51", twoRows.Problems[0].Message, StringComparison.Ordinal);
+    }
+
+    private const string NumericCodes = """
+        { "kind": "pdf", "name": "p", "currency": "TRY", "decimalStyle": "decimalComma",
+          "row": { "pattern": "^(?<code>\\d{4}) (?<desc>.+?) (?<price>[\\d.]+,\\d{2})$", "prices": { "price": "List" } ALLOW } }
+        """;
+
+    [Fact]
+    public void A_profile_can_allow_codes_in_names_without_letting_two_rows_through()
+    {
+        var strict = Interpreter(NumericCodes.Replace("ALLOW", string.Empty, StringComparison.Ordinal));
+        var allowing = Interpreter(NumericCodes.Replace("ALLOW", """, "allowCodesInText": true""", StringComparison.Ordinal));
+        var desk = Words.Line("1001 Desk 1600 mm 1.250,00");
+
+        // A dimension shaped like a code rejects the row until the profile says names may contain codes...
+        var refused = strict.Interpret(desk);
+        Assert.Equal(PdfLineRole.Rejected, refused.Role);
+        Assert.Contains("allowCodesInText", refused.Problems[0].Message, StringComparison.Ordinal);
+
+        var read = allowing.Interpret(desk);
+        Assert.Equal(PdfLineRole.Item, read.Role);
+        Assert.Equal(("Desk 1600 mm", 1250m), (read.Item!.Name, read.Item.Prices["List"]));
+
+        // ... which still refuses a line holding two rows: a complete row before the second code gives it away.
+        var twoRows = allowing.Interpret(SideBySide("1001 Desk 1.250,00", "1002 Chair 900,00"));
+        Assert.Equal(PdfLineRole.Rejected, twoRows.Role);
+        Assert.Equal(["1001", "1002"], twoRows.Problems.Select(p => p.Key));
+    }
+
     [Fact]
     public void Text_lines_that_start_with_a_code_are_reported()
     {
@@ -387,6 +480,10 @@ public class PdfLineInterpreterTests
     [InlineData("NW 01 Aria ₺250,00₺300,00 - -", "₺250,00₺300,00")]
     [InlineData("NW 01 Aria 12,5012,50 - -", "12,5012,50")]
     [InlineData("Aria 1.250,001.300,00 - -", "1.250,001.300,00")]           // no code either
+    [InlineData("NW 01 Aria 1.250,00₺1.300,00₺ - -", "1.250,00₺1.300,00₺")]  // currency signs after the amounts
+    [InlineData("NW 01 Aria 1.250,00TL1.300,00TL - -", "1.250,00TL1.300,00TL")]
+    [InlineData("NW 01 Aria 1.2501.300 - -", "1.2501.300")]                  // whole amounts with thousands groups
+    [InlineData("NW 01 Aria ₺12.500₺1.250 - -", "₺12.500₺1.250")]
     public void Prices_glued_together_are_an_error(string text, string token)
     {
         var outcome = Interpreter(GradeRows).Interpret(Words.Line(text));
@@ -414,6 +511,8 @@ public class PdfLineInterpreterTests
     [InlineData("NW 01 Aria 22.0011,00 - -")]     // malformed, but not two amounts: separators disagree
     [InlineData("NW 01 Aria 1,3900.00 - -")]
     [InlineData("Valid from 01.03.2026, version 2.10")]
+    [InlineData("NW 01 Aria 1.250.000 - -")]       // one amount
+    [InlineData("Call 212.555.1234 or 0212.555.12.34")]
     public void Ordinary_amounts_and_dates_are_not_glued_prices(string text)
     {
         var outcome = Interpreter(LooseRows).Interpret(Words.Line(text));

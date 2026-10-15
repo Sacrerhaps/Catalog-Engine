@@ -80,6 +80,9 @@ internal sealed class PdfLineInterpreter
     private readonly IReadOnlyList<Regex> _skip;
     private readonly IReadOnlyList<string> _rowGroups;
     private readonly IReadOnlyList<string> _textGroups;
+    private readonly IReadOnlySet<string> _anchorNames;
+    private readonly IReadOnlyList<string> _regexTextGroups;
+    private readonly IReadOnlyList<string> _regexPriceGroups;
     private readonly PdfCodeShape? _codeShape;
 
     private string? _sectionText;
@@ -98,6 +101,11 @@ internal sealed class PdfLineInterpreter
         _skip = profile.Skip.Select(ProfileRegex.Create).ToList();
         _rowGroups = _row.GetGroupNames().Where(g => !int.TryParse(g, out _)).ToList();
         _textGroups = [ItemField.Name, DescGroup, ItemField.Type, ItemField.Series, .. profile.Row.Attributes.Keys];
+        _anchorNames = profile.Columns.Select(a => a.Name).ToHashSet(StringComparer.Ordinal);
+
+        // Groups whose regex capture is what the row stores (an anchor of the same name replaces the capture).
+        _regexTextGroups = _textGroups.Where(g => _rowGroups.Contains(g) && !_anchorNames.Contains(g)).Distinct().ToList();
+        _regexPriceGroups = profile.Row.Prices.Keys.Where(g => _rowGroups.Contains(g) && !_anchorNames.Contains(g)).ToList();
         _codeShape = PdfCodeShape.From(profile);
     }
 
@@ -252,21 +260,32 @@ internal sealed class PdfLineInterpreter
     }
 
     /// <summary>
-    /// Other rows on the line of a matched row: the row pattern matching again from a later word, or a code-shaped
-    /// word outside the code group (before or after the match, or inside a captured text field such as the name).
+    /// Other rows on the line of a matched row. Found when the row pattern matches again from a word after the match
+    /// or beyond the anchored table; when a code-shaped word sits in text no field reads; when a code-shaped word sits
+    /// in a captured text field such as the name (with <see cref="PdfRowRule.AllowCodesInText"/>, only when the text
+    /// before it is a complete row); and when the text up to a word of a text field is a complete row with several
+    /// prices, which catches a second row whatever its code looks like, or without any code.
     /// </summary>
+    /// <remarks>
+    /// Text no field reads is everything outside the match, and inside it everything outside the captures the row
+    /// stores and outside every column anchor: a pattern ending in ".*" consumes text it never reads.
+    /// </remarks>
     private List<(string Code, string? Key)> OtherRows(PdfLine line, Match match, Dictionary<string, string?> values)
     {
         var text = line.Text;
-        var end = match.Index + match.Length;
+        var words = WordSpans(line);
+        var read = ReadMask(text, words, match);
         var found = new List<(string Code, string? Key)>();
+        var cells = Cells(match).Count;
 
-        // A row pattern that does not consume the whole line can match a second row after the first one. With
-        // anchors, the pattern may only recognise the start of a row ("^NW \d{2}\b"), and the second row's code
-        // group is then unknown: its text is reported without a key.
-        for (var start = end; start < text.Length; start++)
+        // The row pattern can match a second row after the first one, or, with anchors, in words beyond the table the
+        // anchors describe. The pattern may only recognise the start of a row ("^NW \d{2}\b"), and the second row's
+        // code group is then unknown: its text is reported without a key.
+        var beyondTable = BeyondAnchoredTable(words);
+        for (var start = match.Index + 1; start < text.Length; start++)
         {
-            if (start == 0 || !char.IsWhiteSpace(text[start - 1]) || char.IsWhiteSpace(text[start]))
+            if (!char.IsWhiteSpace(text[start - 1]) || char.IsWhiteSpace(text[start])
+                || (start < match.Index + match.Length && !beyondTable.Contains(start)))
             {
                 continue;
             }
@@ -283,10 +302,9 @@ internal sealed class PdfLineInterpreter
 
         if (_codeShape is not null)
         {
-            IEnumerable<string?> outside = [text[..match.Index], text[end..], .. _textGroups.Select(values.GetValueOrDefault)];
-            foreach (var part in outside.OfType<string>())
+            void AddCodes(string? part)
             {
-                foreach (var candidate in _codeShape.FindIn(part))
+                foreach (var (_, candidate) in _codeShape.Locate(part ?? string.Empty))
                 {
                     if (KeyOf(candidate) is { } key)
                     {
@@ -294,9 +312,194 @@ internal sealed class PdfLineInterpreter
                     }
                 }
             }
+
+            foreach (var run in Runs(text, read))
+            {
+                AddCodes(run);
+            }
+
+            if (!_profile.Row.AllowCodesInText)
+            {
+                foreach (var field in _textGroups)
+                {
+                    AddCodes(values.GetValueOrDefault(field));
+                }
+            }
+            else
+            {
+                // A code in a name is allowed ("sold with NW 02", or a dimension under numeric codes), except where the
+                // text before it is already a complete row: then it starts the next row.
+                foreach (var capture in TextSpans(match))
+                {
+                    foreach (var (index, candidate) in _codeShape.Locate(capture.Value))
+                    {
+                        var at = capture.Index + index;
+                        if (KeyOf(candidate) is { } key && CompleteRowBefore(line, match, [EndOfPreviousWord(text, at)], Math.Max(1, cells)) is not null)
+                        {
+                            found.Add((candidate.Trim(), key));
+                        }
+                    }
+                }
+            }
+        }
+
+        if (found.Count == 0 && CompleteRowBefore(line, match, WordEnds(text, TextSpans(match)), Math.Max(2, cells)) is { } rest)
+        {
+            found.Add(_codeShape?.AtStart(rest) is { } code && KeyOf(code) is { } key ? (code.Trim(), key) : (rest, null));
         }
 
         return found.DistinctBy(f => f.Key ?? f.Code, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>Where each word of the line starts in its text; words the text does not hold in order are left out.</summary>
+    private static List<(int Index, PdfWord Word)> WordSpans(PdfLine line)
+    {
+        var spans = new List<(int Index, PdfWord Word)>();
+        var offset = 0;
+        foreach (var word in line.Words)
+        {
+            var at = line.Text.IndexOf(word.Text, offset, StringComparison.Ordinal);
+            if (at < 0)
+            {
+                break;
+            }
+
+            spans.Add((at, word));
+            offset = at + word.Text.Length;
+        }
+
+        return spans;
+    }
+
+    /// <summary>Which characters of the line a field of the row reads: the stored captures and the anchored words.</summary>
+    private bool[] ReadMask(string text, List<(int Index, PdfWord Word)> words, Match match)
+    {
+        var read = new bool[text.Length];
+        foreach (var name in _rowGroups.Where(g => !_anchorNames.Contains(g)))
+        {
+            foreach (Capture capture in match.Groups[name].Captures)
+            {
+                Array.Fill(read, true, capture.Index, capture.Length);
+            }
+        }
+
+        foreach (var (index, word) in words.Where(w => _profile.Columns.Any(a => a.Contains(w.Word.Center))))
+        {
+            Array.Fill(read, true, index, word.Text.Length);
+        }
+
+        return read;
+    }
+
+    /// <summary>
+    /// Start positions of the words left or right of every column anchor. Anchors describe one table, so a word beyond
+    /// them belongs to something else, such as a second table printed beside the first. Empty without anchors.
+    /// </summary>
+    private HashSet<int> BeyondAnchoredTable(List<(int Index, PdfWord Word)> words)
+    {
+        if (_profile.Columns.Count == 0)
+        {
+            return [];
+        }
+
+        var left = _profile.Columns.Min(a => a.MinX);
+        var right = _profile.Columns.Max(a => a.MaxX);
+        return words.Where(w => w.Word.Center < left || w.Word.Center >= right).Select(w => w.Index).ToHashSet();
+    }
+
+    /// <summary>The runs of <paramref name="text"/> that are not read.</summary>
+    private static List<string> Runs(string text, bool[] read)
+    {
+        var runs = new List<string>();
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (read[i])
+            {
+                continue;
+            }
+
+            var start = i;
+            while (i < text.Length && !read[i])
+            {
+                i++;
+            }
+
+            runs.Add(text[start..i]);
+        }
+
+        return runs;
+    }
+
+    /// <summary>The non-empty captures of the regex text groups (name, desc, type, series, attributes) the row stores.</summary>
+    private List<Group> TextSpans(Match match) =>
+        _regexTextGroups.Select(g => match.Groups[g]).Where(g => g.Success && g.Length > 0).ToList();
+
+    /// <summary>The non-empty captures of the regex price groups the row stores.</summary>
+    private List<Group> Cells(Match match) =>
+        _regexPriceGroups.Select(g => match.Groups[g]).Where(g => g.Success && !string.IsNullOrWhiteSpace(g.Value)).ToList();
+
+    /// <summary>Every position inside <paramref name="spans"/> where a word ends.</summary>
+    private static IEnumerable<int> WordEnds(string text, List<Group> spans)
+    {
+        foreach (var span in spans)
+        {
+            for (var cut = span.Index + 1; cut <= span.Index + span.Length; cut++)
+            {
+                if (!char.IsWhiteSpace(text[cut - 1]) && (cut == text.Length || char.IsWhiteSpace(text[cut])))
+                {
+                    yield return cut;
+                }
+            }
+        }
+    }
+
+    private static int EndOfPreviousWord(string text, int index)
+    {
+        while (index > 0 && char.IsWhiteSpace(text[index - 1]))
+        {
+            index--;
+        }
+
+        return index;
+    }
+
+    /// <summary>
+    /// The rest of the line when the text from the start of the match up to one of <paramref name="cuts"/> is a
+    /// complete row by itself, with at least <paramref name="minCells"/> price cells, all of them inside the match's
+    /// text fields: the name then holds a whole row's prices, and what follows them is another row. Null otherwise.
+    /// </summary>
+    /// <remarks>
+    /// Called with at least two cells for every word end, because a single number in a name ("Desk 1600 mm") cannot
+    /// be told from a one-price row; and with one cell right before a code-shaped word. Rows whose prices come from
+    /// anchors are not checked this way: their price cells are chosen by position.
+    /// </remarks>
+    private string? CompleteRowBefore(PdfLine line, Match match, IEnumerable<int> cuts, int minCells)
+    {
+        if (_regexPriceGroups.Count == 0)
+        {
+            return null;
+        }
+
+        var text = line.Text;
+        var spans = TextSpans(match);
+        foreach (var cut in cuts.Where(c => c > match.Index))
+        {
+            var prefix = Match(_row, line, "row.pattern", match.Index, cut - match.Index);
+            if (!prefix.Success || prefix.Index != match.Index)
+            {
+                continue;
+            }
+
+            var prefixCells = Cells(prefix);
+            if (prefixCells.Count >= minCells
+                && prefixCells.All(c => spans.Any(s => c.Index >= s.Index && c.Index + c.Length <= s.Index + s.Length))
+                && text[cut..].Trim() is { Length: > 0 } rest)
+            {
+                return rest;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>One error per code on the line, each with its key, so every product involved can be traced.</summary>
@@ -306,8 +509,9 @@ internal sealed class PdfLineInterpreter
         List<(string Code, string? Key)> rows = [first, .. others];
         var names = rows.Select(r => $"'{r.Code}'").ToList();
         var message = $"The line holds more than one row ({string.Join(", ", names[..^1])} and {names[^1]}), so none of it was read: "
-            + "the rows' names and prices cannot be told apart. Price tables printed side by side need 'regions'; if a name "
-            + "really contains a code, make the 'code' group in row.pattern more specific.";
+            + "the rows' names and prices cannot be told apart. Price tables printed side by side need 'regions'. If a name "
+            + "really contains a code, make the 'code' group in row.pattern more specific, or set row.allowCodesInText; if it "
+            + "contains numbers shaped like a row's prices, make the price groups more specific or use price anchors.";
         var problems = rows
             .DistinctBy(r => r.Key ?? r.Code, StringComparer.Ordinal)
             .Select(r => Problem.Error(PdfProblemCodes.MultipleRowsInLine, message, r.Key, source))
@@ -442,12 +646,13 @@ internal sealed class PdfLineInterpreter
         return Clean(value) ?? string.Empty;
     }
 
-    private Match Match(Regex regex, PdfLine line, string where, int start = 0)
+    private Match Match(Regex regex, PdfLine line, string where, int start = 0, int? length = null)
     {
         try
         {
-            // The (beginning, length) overload treats the rest of the line as the whole input, so '^' anchors there.
-            return regex.Match(line.Text, start, line.Text.Length - start);
+            // The (beginning, length) overload treats that part of the line as the whole input, so '^' and '$'
+            // anchor at its ends.
+            return regex.Match(line.Text, start, length ?? line.Text.Length - start);
         }
         catch (RegexMatchTimeoutException ex)
         {
