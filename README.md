@@ -7,9 +7,9 @@ Catalog Engine is a .NET 10 library plus a small CLI. It has no UI of its own: t
 is the UI, and the engine gives it everything it needs (a reviewable change set with stable ids, a journal, and
 a rollback that refuses to clobber later edits).
 
-> Status: v0.1. The core (model, normalization, diff, apply, journal, rollback, JSON file target, CLI) and the
+> Status: v0.1.1. The core (model, normalization, diff, apply, journal, rollback, JSON file target, CLI) and the
 > Excel, CSV and PDF readers (with `inspect-pdf`) are done. [docs/DEMO.md](docs/DEMO.md) records a run of every
-> command on the bundled samples.
+> command on the bundled samples; [CHANGELOG.md](CHANGELOG.md) lists the safety fixes of 0.1.1.
 
 ## Why
 
@@ -561,7 +561,7 @@ The two libraries are published as local NuGet packages:
 
 ```bash
 dotnet pack src/CatalogEngine.slnx -c Release -o artifacts
-# → artifacts/CatalogEngine.Core.0.1.0.nupkg, artifacts/CatalogEngine.Readers.0.1.0.nupkg
+# → artifacts/CatalogEngine.Core.0.1.1.nupkg, artifacts/CatalogEngine.Readers.0.1.1.nupkg
 ```
 
 In the consuming solution, add the folder as a package source (for example in its `nuget.config`):
@@ -572,7 +572,7 @@ In the consuming solution, add the folder as a package source (for example in it
 </packageSources>
 ```
 
-and reference `CatalogEngine.Core` / `CatalogEngine.Readers` version `0.1.0`.
+and reference `CatalogEngine.Core` / `CatalogEngine.Readers` version `0.1.1`.
 
 Release builds set `ContinuousIntegrationBuild`, so source and `.pdb` paths inside the packed DLLs are `/_/...`
 rather than the packing machine's directories.

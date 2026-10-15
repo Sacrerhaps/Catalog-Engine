@@ -1,9 +1,10 @@
 # End-to-end demo
 
 A recorded run of the CLI on the bundled, fabricated *Northwind Seating* samples: read the Excel workbook, its CSV
-export and the PDF price list, diff snapshots, apply a reviewed change set to a `JsonFileTarget`, and roll it back.
+export and the PDF price list, diff snapshots, apply a reviewed change set to a `JsonFileTarget`, roll it back, see
+what a default apply holds for review, and see a rejected row refused rather than diffed as a removal.
 
-Recorded on 2026-10-15 from the repository root with the Release build of `src/CatalogEngine.Cli`
+Recorded on 2026-10-15 (version 0.1.1) from the repository root with the Release build of `src/CatalogEngine.Cli`
 (`dotnet run --project src/CatalogEngine.Cli --` behaves the same). Output is pasted as printed, with stdout and
 stderr interleaved and the exit code appended as `[exit n]`; only the absolute repository path is shortened and the
 `inspect-pdf` listing is trimmed. Timestamps and journal ids differ on every run; change ids do not, because they
@@ -42,8 +43,8 @@ Read 8 item(s) from northwind-2026.csv into demo/2026-csv.json.
 $ catalog-engine diff demo/2026.json demo/2026-csv.json
 # Catalog changes
 
-- Old: 8 items, northwind-seating-xlsx, northwind-2026.xlsx (sha256 591b2a28fa1b), 2026-10-15 10:40:20Z
-- New: 8 items, northwind-seating-csv, northwind-2026.csv (sha256 520cab630d66), 2026-10-15 10:40:20Z
+- Old: 8 items, northwind-seating-xlsx, northwind-2026.xlsx (sha256 591b2a28fa1b), 2026-10-15 12:00:06Z
+- New: 8 items, northwind-seating-csv, northwind-2026.csv (sha256 520cab630d66), 2026-10-15 12:00:07Z
 - Price jump threshold: 15%
 
 | Added | Removed | Changed items | Field changes | Unchanged | Flagged | Blocked |
@@ -112,7 +113,7 @@ $ catalog-engine diff samples/northwind-2025.snapshot.json demo/2026.json
 # Catalog changes
 
 - Old: 6 items, northwind-seating-csv, northwind-2025.xlsx (sha256 5d1f0c7a0e2b), 2025-09-01 08:00:00Z
-- New: 8 items, northwind-seating-xlsx, northwind-2026.xlsx (sha256 591b2a28fa1b), 2026-10-15 10:40:20Z
+- New: 8 items, northwind-seating-xlsx, northwind-2026.xlsx (sha256 591b2a28fa1b), 2026-10-15 12:00:06Z
 - Price jump threshold: 15%
 
 | Added | Removed | Changed items | Field changes | Unchanged | Flagged | Blocked |
@@ -133,9 +134,9 @@ $ catalog-engine diff samples/northwind-2025.snapshot.json demo/2026.json
 
 ## Removed
 
-| Id | Key | Name | Prices |
-|---|---|---|---|
-| `027b08497522d0aa` | NW 20 | Cove Meeting Chair | List 210 USD |
+| Id | Key | Name | Prices | Flags |
+|---|---|---|---|---|
+| `027b08497522d0aa` | NW 20 | Cove Meeting Chair | List 210 USD | **Removed** |
 
 ## Changed
 
@@ -184,8 +185,8 @@ $ catalog-engine diff demo/shop/catalog.json demo/2026-pdf-edited.json -o demo/r
 ```markdown
 # Catalog changes
 
-- Old: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:39:40Z
-- New: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:39:40Z
+- Old: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 12:00:07Z
+- New: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 12:00:07Z
 - Price jump threshold: 15%
 
 | Added | Removed | Changed items | Field changes | Unchanged | Flagged | Blocked |
@@ -204,14 +205,14 @@ Apply. Unflagged changes land; the price jump is held until someone selects it b
 
 ```text
 $ catalog-engine apply demo/changes.json --target demo/shop --actor demo
-Applied 1 change(s) to 1 item(s). Journal entry: 20261015T103955691Z-e1b119
+Applied 1 change(s) to 1 item(s). Journal entry: 20261015T120008252Z-eea6b8
 Held for review (PriceJump): 30da77fbb2c07a74 NW 05 price:B. Apply it with --only 30da77fbb2c07a74 or --include-flagged.
 [exit 0]
 ```
 
 ```text
 $ catalog-engine journal --target demo/shop
-20261015T103955691Z-e1b119  2026-10-15 10:39:55Z  apply        1 change(s)  demo
+20261015T120008252Z-eea6b8  2026-10-15 12:00:08Z  apply        1 change(s)  demo
 [exit 0]
 ```
 
@@ -219,7 +220,7 @@ Approve the held change explicitly, then compare the target with the PDF snapsho
 
 ```text
 $ catalog-engine apply demo/changes.json --target demo/shop --only 30da77fbb2c07a74 --actor demo
-Applied 1 change(s) to 1 item(s). Journal entry: 20261015T104005116Z-631dbf
+Applied 1 change(s) to 1 item(s). Journal entry: 20261015T120008491Z-7be1b4
 [exit 0]
 ```
 
@@ -227,8 +228,8 @@ Applied 1 change(s) to 1 item(s). Journal entry: 20261015T104005116Z-631dbf
 $ catalog-engine diff demo/2026-pdf.json demo/shop/catalog.json
 # Catalog changes
 
-- Old: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:39:40Z
-- New: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:40:05Z
+- Old: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 12:00:07Z
+- New: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 12:00:08Z
 - Price jump threshold: 15%
 
 | Added | Removed | Changed items | Field changes | Unchanged | Flagged | Blocked |
@@ -248,23 +249,23 @@ $ catalog-engine diff demo/2026-pdf.json demo/shop/catalog.json
 Roll both entries back, newest first. Each rollback is itself a journal entry:
 
 ```text
-$ catalog-engine rollback 20261015T104005116Z-631dbf --target demo/shop --actor demo
-Rolled back 20261015T104005116Z-631dbf: reverted 1 change(s). Journal entry: 20261015T104005374Z-b70fea
+$ catalog-engine rollback 20261015T120008491Z-7be1b4 --target demo/shop --actor demo
+Rolled back 20261015T120008491Z-7be1b4: reverted 1 change(s). Journal entry: 20261015T120008804Z-65e062
 [exit 0]
 ```
 
 ```text
-$ catalog-engine rollback 20261015T103955691Z-e1b119 --target demo/shop --actor demo
-Rolled back 20261015T103955691Z-e1b119: reverted 1 change(s). Journal entry: 20261015T104005494Z-3eddb4
+$ catalog-engine rollback 20261015T120008252Z-eea6b8 --target demo/shop --actor demo
+Rolled back 20261015T120008252Z-eea6b8: reverted 1 change(s). Journal entry: 20261015T120008930Z-11cb76
 [exit 0]
 ```
 
 ```text
 $ catalog-engine journal --target demo/shop
-20261015T103955691Z-e1b119  2026-10-15 10:39:55Z  apply        1 change(s)  demo (rolled back by 20261015T104005494Z-3eddb4)
-20261015T104005116Z-631dbf  2026-10-15 10:40:05Z  apply        1 change(s)  demo (rolled back by 20261015T104005374Z-b70fea)
-20261015T104005374Z-b70fea  2026-10-15 10:40:05Z  rollback     1 change(s)  demo reverts 20261015T104005116Z-631dbf
-20261015T104005494Z-3eddb4  2026-10-15 10:40:05Z  rollback     1 change(s)  demo reverts 20261015T103955691Z-e1b119
+20261015T120008252Z-eea6b8  2026-10-15 12:00:08Z  apply        1 change(s)  demo (rolled back by 20261015T120008930Z-11cb76)
+20261015T120008491Z-7be1b4  2026-10-15 12:00:08Z  apply        1 change(s)  demo (rolled back by 20261015T120008804Z-65e062)
+20261015T120008804Z-65e062  2026-10-15 12:00:08Z  rollback     1 change(s)  demo reverts 20261015T120008491Z-7be1b4
+20261015T120008930Z-11cb76  2026-10-15 12:00:08Z  rollback     1 change(s)  demo reverts 20261015T120008252Z-eea6b8
 [exit 0]
 ```
 
@@ -274,8 +275,8 @@ The target is back to the state it was seeded with, and a second rollback of the
 $ catalog-engine diff demo/2026-pdf.json demo/shop/catalog.json
 # Catalog changes
 
-- Old: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:39:40Z
-- New: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:40:05Z
+- Old: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 12:00:07Z
+- New: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 12:00:08Z
 - Price jump threshold: 15%
 
 | Added | Removed | Changed items | Field changes | Unchanged | Flagged | Blocked |
@@ -287,7 +288,107 @@ No differences.
 ```
 
 ```text
-$ catalog-engine rollback 20261015T103955691Z-e1b119 --target demo/shop --actor demo
-error: Journal entry '20261015T103955691Z-e1b119' was already rolled back by '20261015T104005494Z-3eddb4'.
+$ catalog-engine rollback 20261015T120008252Z-eea6b8 --target demo/shop --actor demo
+error: Journal entry '20261015T120008252Z-eea6b8' was already rolled back by '20261015T120008930Z-11cb76'.
 [exit 2]
 ```
+
+## 6. Apply the new workbook to last year's catalog
+
+A target seeded from the 2025 snapshot, diffed against the 2026 workbook from step 1. Only the four unflagged changes
+land. The price jump, the missing price, the zero price and the removal of `NW 20` are held until someone selects them,
+and the ambiguous `NW 50` is skipped:
+
+```text
+$ catalog-engine init demo/shop-2025 --from samples/northwind-2025.snapshot.json
+Initialized demo/shop-2025/catalog.json with 6 item(s).
+[exit 0]
+```
+
+```text
+$ catalog-engine diff demo/shop-2025/catalog.json demo/2026.json --changes demo/changes-2026.json -o demo/report-2026.md
+1 added, 1 removed, 4 changed (6 field changes), 1 unchanged, 5 flagged, 1 blocked.
+[exit 0]
+```
+
+```text
+$ catalog-engine apply demo/changes-2026.json --target demo/shop-2025 --actor demo
+Applied 4 change(s) to 4 item(s). Journal entry: 20261015T120009530Z-beeb2e
+Held for review (PriceJump): 1942835e8b64a687 NW 10 price:Leather. Apply it with --only 1942835e8b64a687 or --include-flagged.
+Held for review (PriceMissing): 551fcfbf3554b5d3 NW 11 price:Leather. Apply it with --only 551fcfbf3554b5d3 or --include-flagged.
+Held for review (Removed): 027b08497522d0aa NW 20 item. Apply it with --only 027b08497522d0aa or --include-flagged.
+Held for review (PriceJump, SuspiciousZero): 93005b51fb258276 NW 30 price:List. Apply it with --only 93005b51fb258276 or --include-flagged.
+Skipped blocked change fde4acabffd1541a (NW 50): Key 'NW 50' is ambiguous (2 items in the new snapshot). Fix the source or the profile and diff again.
+[exit 0]
+```
+
+## 7. A row the reader rejected is not a removal
+
+A copy of the CSV export in which someone typed an unquoted `;` into the description of `NW-10`, so that row has one
+field more than the header:
+
+```python
+s = open("samples/northwind-2026.csv", encoding="utf-8").read()
+s = s.replace("NW-10;Bora;Bora Lounge Chair;Lounge", "NW-10;Bora;Bora Lounge Chair; walnut legs;Lounge")
+open("demo/2026-edited.csv", "w", encoding="utf-8").write(s)
+```
+
+The row is reported as a `field-count` error and not read, so the snapshot lacks `NW 10`:
+
+```text
+$ catalog-engine read demo/2026-edited.csv --profile samples/profiles/northwind-csv.json -o demo/2026-edited.json
+ERROR field-count: Row 4 has 9 fields but header row 1 has 8: values past the last column ('LEATHER PRICE'), as when a delimiter inside an unquoted value such as "1,250.00" splits it. Every column after the fault would be shifted, so the row was not read; quote the value or fix the row. [2026-edited.csv r.4]
+INFO skipped: Row 10: 'TOTAL' matches skip rule '^TOTAL$'. [2026-edited.csv r.10]
+ERROR duplicate-key: Key 'NW 50' appears 2 times: 'NW-50' at 2026-edited.csv r.8; 'NW 50' at 2026-edited.csv r.9. Fix the source or the profile; duplicates are never merged. [2026-edited.csv r.9]
+Read 7 item(s) from 2026-edited.csv into demo/2026-edited.json.
+2 error(s): fix the source or the profile before diffing.
+[exit 2]
+```
+
+Diffed, the missing row would look like a discontinued product, so the diff refuses the snapshot:
+
+```text
+$ catalog-engine diff demo/2026-csv.json demo/2026-edited.json
+error: Refusing to diff: the new snapshot has 1 read error(s). A row the reader rejected is missing from its snapshot, so the diff would show it as removed or unchanged. Fix the source or the profile and read it again, or override explicitly (AllowSnapshotErrors; --allow-errors in the CLI).
+  - new: ERROR field-count: Row 4 has 9 fields but header row 1 has 8: values past the last column ('LEATHER PRICE'), as when a delimiter inside an unquoted value such as "1,250.00" splits it. Every column after the fault would be shifted, so the row was not read; quote the value or fix the row. [2026-edited.csv r.4]
+[exit 2]
+```
+
+With `--allow-errors` the report starts with the read errors, and the removal is flagged. Applying such a change set
+needs `--allow-errors` again.
+
+```text
+$ catalog-engine diff demo/2026-csv.json demo/2026-edited.json --allow-errors
+# Catalog changes
+
+- Old: 8 items, northwind-seating-csv, northwind-2026.csv (sha256 520cab630d66), 2026-10-15 12:00:07Z
+- New: 7 items, northwind-seating-csv, 2026-edited.csv (sha256 393b8b45a182), 2026-10-15 12:00:09Z
+- Price jump threshold: 15%
+
+| Added | Removed | Changed items | Field changes | Unchanged | Flagged | Blocked |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 1 | 0 | 0 | 5 | 2 | 1 |
+
+## Read errors (diffed with errors allowed)
+
+Rows the reader rejected are missing from their snapshot: they show up below as removed or unchanged. Applying this change set needs errors to be allowed again.
+
+| Snapshot | Code | Message | Source |
+|---|---|---|---|
+| new | field-count | Row 4 has 9 fields but header row 1 has 8: values past the last column ('LEATHER PRICE'), as when a delimiter inside an unquoted value such as "1,250.00" splits it. Every column after the fault would be shifted, so the row was not read; quote the value or fix the row. | 2026-edited.csv r.4 |
+
+## Blocked (cannot be applied)
+
+| Id | Key | Old candidates | New candidates | Note |
+|---|---|---|---|---|
+| `c03f2a6b5bfdc642` | NW 50 | NW 50 (northwind-2026.csv r.9); NW-50 (northwind-2026.csv r.8) | NW 50 (2026-edited.csv r.9); NW-50 (2026-edited.csv r.8) | Key 'NW 50' is ambiguous (2 items in the old snapshot, 2 items in the new snapshot). Fix the source or the profile and diff again. |
+
+## Removed
+
+| Id | Key | Name | Prices | Flags |
+|---|---|---|---|---|
+| `533302a9a605e5ba` | NW 10 | Bora Lounge Chair | Fabric 860, Leather 1390 USD | **Removed** |
+
+[exit 0]
+```
+
