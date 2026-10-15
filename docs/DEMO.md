@@ -62,8 +62,9 @@ $ catalog-engine diff demo/2026.json demo/2026-csv.json
 ## 3. Read the PDF price list
 
 A separate, typeset two-page list in lira with photo captions, series headings, upholstery blocks and a section
-that runs across the page break. `inspect-pdf --profile` shows what the profile makes of every rebuilt line
-(excerpt):
+that runs across the page break. The profile ignores the photo captions (lines that start with a code are otherwise
+reported) and reads the "price on request" row as an item without prices. `inspect-pdf --profile` shows what the
+profile makes of every rebuilt line (excerpt):
 
 ```text
 $ catalog-engine inspect-pdf samples/northwind-pricelist.pdf --profile samples/profiles/northwind-pdf.json
@@ -76,7 +77,7 @@ r.1   y= 800.00  size=20.0  text      NORTHWIND SEATING
       x: 40.00-164.42 NORTHWIND | 169.98-258.88 SEATING
 r.2   y= 784.00  size= 9.0  text      Price list 2026 - prices in Turkish lira, VAT excluded
       x: 40.00-60.50 Price | 63.00-74.00 list | 76.50-96.52 2026 | 101.52-104.52 - | 109.53-133.53 prices | 136.03-143.03 in | 145.53-175.04 Turkish | 177.54-192.04 lira, | 194.54-212.04 VAT | 214.55-250.56 excluded
-r.3   y= 646.00  size= 8.0  text      NW 01 Aria NW 02 Aria NW 10 Bora
+r.3   y= 646.00  size= 8.0  ignored   NW 01 Aria NW 02 Aria NW 10 Bora
       x: 40.00-53.33 NW | 55.55-64.45 01 | 66.67-80.90 Aria | 222.00-235.33 NW | 237.55-246.45 02 | 248.67-262.90 Aria | 404.00-417.33 NW | 419.55-428.45 10 | 430.67-447.57 Bora
 r.4   y= 610.00  size=16.0  section   ARIA SERIES
       x: 40.00-79.10 ARIA | 83.55-142.24 SERIES
@@ -90,15 +91,15 @@ r.7   y= 556.00  size= 9.0  item      NW 01 Aria task chair 22.001 23.500 25.250
       x: 40.00-54.99 NW | 57.50-67.50 01 | 95.00-111.00 Aria | 113.50-130.01 task | 132.51-152.02 chair | 352.48-380.00 22.001 | 422.48-450.00 23.500 | 492.48-520.00 25.250
       -> attr:Brand: Northwind Seating | attr:Material: Fabric | code: NW 01 | name: Aria task chair | price:A: 22001 | price:B: 23500 | price:C: 25250 | series: ARIA
 ...
-Lines by label: text 10, ignored 2, section 3, block 4, item 12, no-price 1, skipped 1
+Lines by label: text 9, ignored 3, section 3, block 4, item 12, no-price 1, skipped 1
 [exit 0]
 ```
 
 ```text
 $ catalog-engine read samples/northwind-pricelist.pdf --profile samples/profiles/northwind-pdf.json -o demo/2026-pdf.json
-INFO no-prices: Matched row.pattern but has no price, so it is not an item (photo captions and price-on-request rows look like this). [northwind-pricelist.pdf p.2 r.12]
+WARNING no-prices: 'NW 23' has no price; it is read without prices, which the diff flags. If the row does show prices, check the price groups or anchors. [northwind-pricelist.pdf p.2 r.12]
 INFO skipped: Code 'NW 99' matches a skip rule. [northwind-pricelist.pdf p.2 r.13]
-Read 12 item(s) from northwind-pricelist.pdf into demo/2026-pdf.json.
+Read 13 item(s) from northwind-pricelist.pdf into demo/2026-pdf.json.
 [exit 0]
 ```
 
@@ -156,7 +157,7 @@ A target seeded from the PDF snapshot:
 
 ```text
 $ catalog-engine init demo/shop --from demo/2026-pdf.json
-Initialized demo/shop/catalog.json with 12 item(s).
+Initialized demo/shop/catalog.json with 13 item(s).
 [exit 0]
 ```
 
@@ -176,20 +177,20 @@ set to `demo/changes.json`:
 
 ```text
 $ catalog-engine diff demo/shop/catalog.json demo/2026-pdf-edited.json -o demo/report.md --changes demo/changes.json
-0 added, 0 removed, 2 changed (2 field changes), 10 unchanged, 1 flagged, 0 blocked.
+0 added, 0 removed, 2 changed (2 field changes), 11 unchanged, 1 flagged, 0 blocked.
 [exit 0]
 ```
 
 ```markdown
 # Catalog changes
 
-- Old: 12 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:39:40Z
-- New: 12 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:39:40Z
+- Old: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:39:40Z
+- New: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:39:40Z
 - Price jump threshold: 15%
 
 | Added | Removed | Changed items | Field changes | Unchanged | Flagged | Blocked |
 |---:|---:|---:|---:|---:|---:|---:|
-| 0 | 0 | 2 | 2 | 10 | 1 | 0 |
+| 0 | 0 | 2 | 2 | 11 | 1 | 0 |
 
 ## Changed
 
@@ -226,13 +227,13 @@ Applied 1 change(s) to 1 item(s). Journal entry: 20261015T104005116Z-631dbf
 $ catalog-engine diff demo/2026-pdf.json demo/shop/catalog.json
 # Catalog changes
 
-- Old: 12 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:39:40Z
-- New: 12 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:40:05Z
+- Old: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:39:40Z
+- New: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:40:05Z
 - Price jump threshold: 15%
 
 | Added | Removed | Changed items | Field changes | Unchanged | Flagged | Blocked |
 |---:|---:|---:|---:|---:|---:|---:|
-| 0 | 0 | 2 | 2 | 10 | 1 | 0 |
+| 0 | 0 | 2 | 2 | 11 | 1 | 0 |
 
 ## Changed
 
@@ -273,13 +274,13 @@ The target is back to the state it was seeded with, and a second rollback of the
 $ catalog-engine diff demo/2026-pdf.json demo/shop/catalog.json
 # Catalog changes
 
-- Old: 12 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:39:40Z
-- New: 12 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:40:05Z
+- Old: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:39:40Z
+- New: 13 items, northwind-seating-pdf, northwind-pricelist.pdf (sha256 a19e6fa0db92), 2026-10-15 10:40:05Z
 - Price jump threshold: 15%
 
 | Added | Removed | Changed items | Field changes | Unchanged | Flagged | Blocked |
 |---:|---:|---:|---:|---:|---:|---:|
-| 0 | 0 | 0 | 0 | 12 | 0 | 0 |
+| 0 | 0 | 0 | 0 | 13 | 0 | 0 |
 
 No differences.
 [exit 0]
