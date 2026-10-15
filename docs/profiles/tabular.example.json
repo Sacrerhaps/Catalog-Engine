@@ -1,0 +1,29 @@
+{
+  // A spreadsheet price list: one header row, one row per product.
+  "kind": "tabular",
+  "version": 1,
+  "name": "northwind-seating-xlsx",
+  "description": "Northwind Seating 2026 price list (Excel).",
+  "currency": "USD",
+  "decimalStyle": "auto",
+  "culture": "en-US",
+
+  "sheet": "Price List",          // or a 1-based index: 1
+  "headerRow": 3,                 // rows 1-2 hold the supplier logo and the validity date
+
+  "columns": {
+    "code": "PRODUCT CODE",
+    "name": "DESCRIPTION",
+    "series": "SERIES",
+    "type": "TYPE",
+    "prices": { "List": "PRICE (USD)", "Dealer": "DEALER PRICE" },
+    "attributes": { "Color": "COLOR", "Dimensions": "W x D x H (cm)" }
+  },
+
+  "skip": [ "^(TOTAL|SUBTOTAL)\\b", "^\\s*$" ],
+  "transforms": {
+    "*": [ "trim", "collapse-spaces" ],
+    "code": [ "uppercase" ]
+  },
+  "defaults": { "attr:Brand": "Northwind Seating" }
+}

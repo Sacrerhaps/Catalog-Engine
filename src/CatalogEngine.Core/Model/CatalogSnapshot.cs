@@ -1,0 +1,64 @@
+namespace CatalogEngine;
+
+/// <summary>
+/// A complete, immutable reading of a catalog at one moment: the output of a reader, or the current state of a
+/// target. Two snapshots are all the diff needs.
+/// </summary>
+/// <remarks>
+/// A snapshot may contain the same key more than once. That is deliberate: a snapshot records what the source said,
+/// and merging or dropping rows would hide a real problem in the price list (two rows claiming the same code). The
+/// duplicates are reported by <see cref="FindDuplicateKeys"/> and the diff turns them into blocked changes.
+/// </remarks>
+public sealed record CatalogSnapshot
+{
+    public const int CurrentSchemaVersion = 1;
+
+    public int SchemaVersion { get; init; } = CurrentSchemaVersion;
+
+    /// <summary>Name of the profile that produced the snapshot, if any.</summary>
+    public string? ProfileName { get; init; }
+
+    public DateTimeOffset CreatedUtc { get; init; }
+
+    public IReadOnlyList<SourceFile> SourceFiles { get; init; } = [];
+
+    /// <summary>Items ordered by key (ordinal); ties keep source order.</summary>
+    public IReadOnlyList<CatalogItem> Items { get; init; } = [];
+
+    public static CatalogSnapshot Empty { get; } = new();
+
+    /// <summary>One error per key that occurs more than once, listing every occurrence.</summary>
+    public IReadOnlyList<Problem> FindDuplicateKeys()
+    {
+        var problems = new List<Problem>();
+        foreach (var group in Items.GroupBy(i => i.Key, StringComparer.Ordinal).Where(g => g.Count() > 1).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            var occurrences = group.ToList();
+            var where = string.Join("; ", occurrences.Select(i => $"'{i.Code}' at {i.Source}"));
+            problems.Add(new Problem
+            {
+                Severity = ProblemSeverity.Error,
+                Code = ProblemCodes.DuplicateKey,
+                Key = group.Key,
+                Message = $"Key '{group.Key}' appears {occurrences.Count} times: {where}. Fix the source or the profile; duplicates are never merged.",
+                Source = occurrences[1].Source,
+                Related = occurrences.Select(i => i.Source).ToList(),
+            });
+        }
+
+        return problems;
+    }
+
+    /// <summary>Items indexed by key; throws when the snapshot contains duplicate keys.</summary>
+    public IReadOnlyDictionary<string, CatalogItem> ToDictionary()
+    {
+        var duplicates = FindDuplicateKeys();
+        if (duplicates.Count > 0)
+        {
+            throw new CatalogEngineException(
+                $"The snapshot contains duplicate keys: {string.Join(", ", duplicates.Select(d => d.Key))}.");
+        }
+
+        return Items.ToDictionary(i => i.Key, StringComparer.Ordinal);
+    }
+}

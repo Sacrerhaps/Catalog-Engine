@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "profileName": "northwind-seating-csv",
+  "createdUtc": "2026-09-01T08:00:00+00:00",
+  "sourceFiles": [
+    { "name": "northwind-2026.xlsx", "sha256": "9a8b7c6d5e4f30211203f4e5d6c7b8a99a8b7c6d5e4f30211203f4e5d6c7b8a9", "length": 655 }
+  ],
+  "items": [
+    {
+      "key": "NW 01", "code": "NW-01", "series": "Aria", "name": "Aria Task Chair", "type": "Task chair",
+      "attributes": { "Color": "Black" }, "prices": { "List": 325 }, "currency": "USD",
+      "source": { "file": "northwind-2026.xlsx", "row": 2 }
+    },
+    {
+      "key": "NW 02", "code": "NW-02", "series": "Aria", "name": "Aria Task Chair High Back", "type": "Task chair",
+      "attributes": { "Color": "Black" }, "prices": { "List": 355 }, "currency": "USD",
+      "source": { "file": "northwind-2026.xlsx", "row": 3 }
+    },
+    {
+      "key": "NW 10", "code": "NW-10", "series": "Bora", "name": "Bora Lounge Chair", "type": "Lounge",
+      "prices": { "Fabric": 860, "Leather": 1390 }, "currency": "USD",
+      "source": { "file": "northwind-2026.xlsx", "row": 4 }
+    },
+    {
+      "key": "NW 11", "code": "NW-11", "series": "Bora", "name": "Bora Lounge Sofa 2-Seat", "type": "Lounge",
+      "prices": { "Fabric": 1450 }, "currency": "USD",
+      "source": { "file": "northwind-2026.xlsx", "row": 5 }
+    },
+    {
+      "key": "NW 30", "code": "NW-30", "series": "Dune", "name": "Dune Bar Stool", "type": "Stool",
+      "prices": { "List": 0 }, "currency": "USD",
+      "source": { "file": "northwind-2026.xlsx", "row": 6 }
+    },
+    {
+      "key": "NW 40", "code": "NW-40", "series": "Eon", "name": "Eon Bench 3-Seat", "type": "Bench",
+      "attributes": { "Color": "Oak" }, "prices": { "List": 640 }, "currency": "USD",
+      "source": { "file": "northwind-2026.xlsx", "row": 7 }
+    },
+    {
+      "key": "NW 50", "code": "NW-50", "series": "Fjord", "name": "Fjord Side Table", "type": "Table",
+      "prices": { "List": 180 }, "currency": "USD",
+      "source": { "file": "northwind-2026.xlsx", "row": 8 }
+    },
+    {
+      "key": "NW 50", "code": "NW 50", "series": "Fjord", "name": "Fjord Side Table Large", "type": "Table",
+      "prices": { "List": 230 }, "currency": "USD",
+      "source": { "file": "northwind-2026.xlsx", "row": 9 }
+    }
+  ]
+}

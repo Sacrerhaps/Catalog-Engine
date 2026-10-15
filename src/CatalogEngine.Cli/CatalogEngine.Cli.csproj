@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>CatalogEngine.Cli</RootNamespace>
+    <AssemblyName>catalog-engine</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CatalogEngine.Core\CatalogEngine.Core.csproj" />
+    <ProjectReference Include="..\CatalogEngine.Readers\CatalogEngine.Readers.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CatalogEngine.Tests" />
+  </ItemGroup>
+</Project>

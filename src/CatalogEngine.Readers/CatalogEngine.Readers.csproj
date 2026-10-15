@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>CatalogEngine.Readers</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>CatalogEngine.Readers</PackageId>
+    <Description>Profile-driven Excel, CSV and PDF readers that turn supplier price lists into CatalogEngine snapshots.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CatalogEngine.Core\CatalogEngine.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" />
+    <PackageReference Include="CsvHelper" />
+    <PackageReference Include="PdfPig" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CatalogEngine.Tests" />
+  </ItemGroup>
+</Project>

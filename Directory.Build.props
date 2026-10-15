@@ -1,0 +1,25 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <InvariantGlobalization>false</InvariantGlobalization>
+
+    <!-- Only the libraries are published; everything else opts out. -->
+    <IsPackable>false</IsPackable>
+    <Version>0.1.0</Version>
+    <Authors>Catalog Engine contributors</Authors>
+    <Product>Catalog Engine</Product>
+    <PackageTags>catalog;price-list;pdf;excel;csv;diff;etl</PackageTags>
+
+    <!-- Fail the build on any known vulnerability, including transitive packages. -->
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
+
+    <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
+  </PropertyGroup>
+</Project>

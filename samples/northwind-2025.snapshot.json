@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "profileName": "northwind-seating-csv",
+  "createdUtc": "2025-09-01T08:00:00+00:00",
+  "sourceFiles": [
+    { "name": "northwind-2025.xlsx", "sha256": "5d1f0c7a0e2b4f6a8c9d1e2f3a4b5c6d7e8f90112233445566778899aabbccdd", "length": 612 }
+  ],
+  "items": [
+    {
+      "key": "NW 01", "code": "NW-01", "series": "Aria", "name": "Aria Task Chair", "type": "Task chair",
+      "attributes": { "Color": "Black" }, "prices": { "List": 310 }, "currency": "USD",
+      "source": { "file": "northwind-2025.xlsx", "row": 2, "rawText": "NW-01 | Aria | Aria Task Chair | Task chair | Black | 310" }
+    },
+    {
+      "key": "NW 02", "code": "NW-02", "series": "Aria", "name": "Aria Task Chair High Back", "type": "Task chair",
+      "attributes": { "Color": "Black" }, "prices": { "List": 355 }, "currency": "USD",
+      "source": { "file": "northwind-2025.xlsx", "row": 3, "rawText": "NW-02 | Aria | Aria Task Chair High Back | Task chair | Black | 355" }
+    },
+    {
+      "key": "NW 10", "code": "NW-10", "series": "Bora", "name": "Bora Lounge Chair", "type": "Lounge",
+      "prices": { "Fabric": 820, "Leather": 1140 }, "currency": "USD",
+      "source": { "file": "northwind-2025.xlsx", "row": 4 }
+    },
+    {
+      "key": "NW 11", "code": "NW-11", "series": "Bora", "name": "Bora Lounge Sofa 2-Seat", "type": "Lounge",
+      "prices": { "Fabric": 1450, "Leather": 1990 }, "currency": "USD",
+      "source": { "file": "northwind-2025.xlsx", "row": 5 }
+    },
+    {
+      "key": "NW 20", "code": "NW-20", "series": "Cove", "name": "Cove Meeting Chair", "type": "Meeting chair",
+      "prices": { "List": 210 }, "currency": "USD",
+      "source": { "file": "northwind-2025.xlsx", "row": 6 }
+    },
+    {
+      "key": "NW 30", "code": "NW-30", "series": "Dune", "name": "Dune Stool", "type": "Stool",
+      "prices": { "List": 145 }, "currency": "USD",
+      "source": { "file": "northwind-2025.xlsx", "row": 7 }
+    }
+  ]
+}

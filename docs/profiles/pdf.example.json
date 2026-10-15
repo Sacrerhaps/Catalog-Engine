@@ -1,0 +1,36 @@
+{
+  // A typeset PDF price list: series headings, material blocks and item rows with three price columns.
+  "kind": "pdf",
+  "version": 1,
+  "name": "northwind-seating-pdf",
+  "currency": "TRY",
+  "decimalStyle": "decimalComma",
+  "culture": "tr-TR",
+
+  "pages": "5-7,9",
+  "lineMergeTolerance": 2.0,      // points; words whose baselines differ by less are one line
+  "columnGap": 18,                // gaps wider than this become a tab in the rebuilt line
+
+  "section": {
+    "pattern": "^(?<value>[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ ]+) SERİSİ$",
+    "minFontSize": 14,
+    "field": "series"
+  },
+  "block": {
+    "pattern": "^(?i:kumaş|deri|file)\\b.*$",
+    "field": "attr:Material"
+  },
+
+  "row": {
+    "pattern": "^(?<code>NW[- ]?\\d{2}[A-Z]?)\\s+(?<desc>.+?)\\s+(?<a>[\\d.]+,\\d{2})\\s+(?<b>[\\d.]+,\\d{2})\\s+(?<c>[\\d.]+,\\d{2})$",
+    "prices": { "a": "A", "b": "B", "c": "C" }
+  },
+  "columns": [
+    { "name": "desc", "minX": 90, "maxX": 330 }
+  ],
+
+  "ignore": [ "^www\\.", "^Sayfa \\d+ / \\d+$", "^Fiyatlarımıza KDV dahil değildir" ],
+  "skip": [ "^NW 99" ],
+  "transforms": { "*": [ "trim", "collapse-spaces" ] },
+  "defaults": { "attr:Brand": "Northwind Seating" }
+}

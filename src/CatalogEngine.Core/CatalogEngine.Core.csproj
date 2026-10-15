@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>CatalogEngine</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>CatalogEngine.Core</PackageId>
+    <Description>Normalized catalog model, deterministic change sets, journaled apply and optimistic rollback for supplier price lists.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CatalogEngine.Tests" />
+  </ItemGroup>
+</Project>
