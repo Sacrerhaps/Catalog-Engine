@@ -168,7 +168,7 @@ public class ProfileLoaderTests
     {
         var profile = (TabularProfile)ProfileLoader.Load(RepoPaths.Combine("samples", "profiles", "northwind-csv.json"));
         Assert.Equal(";", profile.Delimiter);
-        Assert.Equal("Northwind Seating", profile.Defaults["attr:Brand"]);
+        Assert.Equal("LIST PRICE", profile.Columns.Prices["List"]);
     }
 
     [Fact]

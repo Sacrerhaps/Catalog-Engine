@@ -3,19 +3,19 @@
   "kind": "tabular",
   "version": 1,
   "name": "northwind-seating-csv",
-  "description": "Northwind Seating price list exported as semicolon-separated CSV.",
+  "description": "Northwind Seating 2026 price list exported as CSV (semicolons, European thousands separators).",
   "currency": "USD",
   "headerRow": 1,
-  "delimiter": ";",
+  "delimiter": ";",                 // optional: without it the reader detects ';' from the header row
+  // "1.390" reads as 1390: with decimalStyle "auto", a lone separator followed by three digits groups thousands.
   "columns": {
     "code": "PRODUCT CODE",
     "series": "SERIES",
     "name": "DESCRIPTION",
     "type": "TYPE",
-    "prices": { "List": "PRICE (USD)" },
+    "prices": { "List": "LIST PRICE", "Fabric": "FABRIC PRICE", "Leather": "LEATHER PRICE" },
     "attributes": { "Color": "COLOR" }
   },
   "skip": [ "^TOTAL$" ],
-  "transforms": { "*": [ "trim", "collapse-spaces" ], "code": [ "uppercase" ] },
-  "defaults": { "attr:Brand": "Northwind Seating" }
+  "transforms": { "*": [ "trim", "collapse-spaces" ] }
 }

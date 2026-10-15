@@ -1,36 +1,61 @@
 using CatalogEngine.Cli;
 using CatalogEngine.Readers;
+using CatalogEngine.Readers.Tabular;
 using CatalogEngine.Tests.Support;
 
 namespace CatalogEngine.Tests.Readers.Tabular;
 
-// Placeholder for the Excel (ClosedXML) and CSV (CsvHelper) reader tests: synthetic workbooks built with ClosedXML
-// inside the tests, synthetic CSV text. These assertions are a tripwire; replace them when the readers land.
-public class TabularReaderTests
+/// <summary>Registration, header matching and the CLI path shared by both tabular readers.</summary>
+public sealed class TabularReaderTests : IDisposable
 {
+    private readonly TempDirectory _temp = new();
+
+    public void Dispose() => _temp.Dispose();
+
     [Theory]
-    [InlineData("northwind-2026.xlsx", "Excel")]
-    [InlineData("northwind-2026.XLSM", "Excel")]
-    [InlineData("northwind-2026.csv", "CSV")]
-    [InlineData("northwind-2026.tsv", "CSV")]
-    public void Tabular_readers_are_not_implemented_yet(string file, string reader)
-    {
-        var error = Assert.Throws<NotImplementedException>(() => ReaderFactory.Create(ReaderFactoryTests.Tabular, file));
-        Assert.Contains(reader, error.Message, StringComparison.Ordinal);
-    }
+    [InlineData("northwind-2026.xlsx", typeof(ExcelReader))]
+    [InlineData("northwind-2026.XLSM", typeof(ExcelReader))]
+    [InlineData("northwind-2026.csv", typeof(CsvReader))]
+    [InlineData("northwind-2026.tsv", typeof(CsvReader))]
+    [InlineData("northwind-2026.txt", typeof(CsvReader))]
+    public void The_factory_picks_the_reader_by_extension(string file, Type reader) =>
+        Assert.IsType(reader, ReaderFactory.Create(ReaderFactoryTests.Tabular, file));
+
+    [Theory]
+    [InlineData("ÜRÜN KODU", "urun kodu")]
+    [InlineData("FİYAT (₺)", "Fiyat  (₺)")]
+    [InlineData("PRICE\n(USD)", " price (usd) ")]
+    [InlineData("Açıklama", "ACIKLAMA")]
+    public void Headers_match_across_case_whitespace_and_turkish_letters(string inSource, string inProfile) =>
+        Assert.Equal(HeaderText.Normalize(inSource), HeaderText.Normalize(inProfile));
+
+    [Theory]
+    [InlineData(0, "A")]
+    [InlineData(25, "Z")]
+    [InlineData(26, "AA")]
+    [InlineData(701, "ZZ")]
+    [InlineData(702, "AAA")]
+    public void Columns_are_named_like_spreadsheet_columns(int index, string name) =>
+        Assert.Equal(name, HeaderText.ColumnName(index));
 
     [Fact]
-    public void The_read_command_reports_the_missing_reader()
+    public void The_read_command_writes_a_snapshot_and_reports_problems()
     {
-        using var temp = new TempDirectory();
+        var csv = _temp.File("list.csv");
+        File.WriteAllText(csv, "PRODUCT CODE;PRICE\nNW-01;310\nNW-02;oops\n");
+        var profile = _temp.File("profile.json");
+        File.WriteAllText(profile, """{ "kind": "tabular", "name": "t", "currency": "USD", "columns": { "code": "PRODUCT CODE", "prices": { "List": "PRICE" } } }""");
+        using var stdout = new StringWriter();
         using var stderr = new StringWriter();
 
-        var code = CliApp.Run(
-            ["read", RepoPaths.Combine("samples", "northwind-2026.csv"), "--profile", RepoPaths.Combine("samples", "profiles", "northwind-csv.json"), "-o", temp.File("snapshot.json")],
-            TextWriter.Null,
-            stderr);
+        var code = CliApp.Run(["read", csv, "--profile", profile, "-o", _temp.File("snapshot.json")], stdout, stderr);
 
-        Assert.Equal(CliApp.NotImplemented, code);
-        Assert.Contains("CSV reader is not implemented yet", stderr.ToString(), StringComparison.Ordinal);
+        Assert.Equal(CliApp.Refused, code);
+        Assert.Contains("Read 2 item(s) from list.csv", stdout.ToString(), StringComparison.Ordinal);
+        Assert.Contains("ERROR invalid-price: Row 3, column B 'PRICE': 'oops' is not a price", stderr.ToString(), StringComparison.Ordinal);
+        Assert.Equal(2, CatalogJson.ReadSnapshot(_temp.File("snapshot.json")).Items.Count);
+
+        File.WriteAllText(csv, "PRODUCT CODE;PRICE\nNW-01;310\n");
+        Assert.Equal(CliApp.Success, CliApp.Run(["read", csv, "--profile", profile, "-o", _temp.File("snapshot.json")], TextWriter.Null, TextWriter.Null));
     }
 }
