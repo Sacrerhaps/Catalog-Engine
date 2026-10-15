@@ -7,7 +7,11 @@ namespace CatalogEngine.Readers.Tabular;
 /// so a number format such as "#,##0.00 ₺" never has to be parsed back.
 /// </param>
 /// <param name="IsError">The cell holds a spreadsheet error (#N/A, #REF!...); <paramref name="Text"/> names it.</param>
-internal readonly record struct TabularCell(string Text, decimal? Number = null, bool IsError = false)
+/// <param name="Format">
+/// The number format of a numeric or date spreadsheet cell: it names the currency and the decimals the supplier saw,
+/// and tells percentages and dates apart from amounts. Null for text.
+/// </param>
+internal readonly record struct TabularCell(string Text, decimal? Number = null, bool IsError = false, CellNumberFormat? Format = null)
 {
     public static TabularCell Empty { get; } = new(string.Empty);
 

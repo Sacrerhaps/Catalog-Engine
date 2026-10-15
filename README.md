@@ -146,6 +146,7 @@ Exit codes: `0` success, `1` usage error, `2` refused or failed (conflicts, read
 | `SuspiciousZero` | A new price is 0. | Review hint; held by the CLI unless selected. |
 | `Removed` | An item is missing from the new snapshot (often a row the reader skipped, not a discontinued product). | Review hint; held by the CLI unless selected. |
 | `CurrencyChanged` | The item's currency changes; set on the currency change and on every price change of that item. | Held by the CLI unless selected; the currency change and its price changes are applied together or not at all, and no delta or percentage is computed across currencies. |
+| `LikelyRename` | An added and a removed key differ only in separators (`NW01` / `NW-01`). Both changes are flagged, with a note naming the other half. | Review hint; held by the CLI unless selected. Apply both to replace the item, or neither. |
 | `KeyCollision` | A key occurs more than once in either snapshot. | **Blocks** the change; fix the source or profile and diff again. |
 
 Flags are not part of the change id. `apply` derives every change's flags again from its content and the change
@@ -201,6 +202,7 @@ and [`docs/profiles/pdf.example.json`](docs/profiles/pdf.example.json).
 | `name` | string | required | Recorded in snapshots and reports. |
 | `currency` | ISO 4217 | required | Currency of prices without their own marker. |
 | `decimalStyle` | `auto` \| `decimalComma` \| `decimalPoint` | `auto` | How to read `1.234` / `1,234`. |
+| `spaceThousands` | bool | `false` | Plain spaces group thousands (`1 250,00`). No-break spaces always do; either way a space-grouped price needs a decimal part, so `310 320` is never one number. |
 | `culture` | culture name | invariant | Used by `uppercase` / `lowercase` (e.g. `tr-TR`). |
 | `skip` | regex[] | `[]` | Rows whose raw code matches are skipped. |
 | `defaults` | { field: text } | `{}` | Stamped on every item, e.g. `{ "attr:Brand": "Northwind Seating" }`. |
@@ -304,7 +306,8 @@ formula price and a footnote. Its profile:
 - `skip` rules match the code cell's text (trimmed, before transforms); matching rows are reported as `skipped`.
 - Transforms apply to the code and every text field. `defaults` fill fields that a row leaves empty, and transforms
   apply to them too.
-- Prices are parsed with the profile's `decimalStyle` (`"₺22.001,50"`, `"$1,250.00"`, `"1.250,-"`). An empty cell
+- Prices are parsed with the profile's `decimalStyle` (`"₺22.001,50"`, `"$1,250.00"`, `"1.250,-"`). A plain space
+  inside a price is an error unless the profile sets `spaceThousands`. An empty cell
   or `-` means "no price"; a row with no price at all is still an item (the diff flags it) plus a `no-prices`
   warning. A currency marker that contradicts the profile's `currency` is an error.
 - The `SourceRef` of each item holds the row number and the row's text (cells joined with ` | ` for workbooks, the
@@ -318,6 +321,16 @@ formula price and a footnote. Its profile:
 - Numbers keep their stored value for prices, never the formatted text, and their displayed text for codes and text
   fields, so a code formatted `00000` keeps its leading zeros. Values convert to `decimal` with Excel's 15
   significant digits (`0.1 + 0.2` reads as `0.3`).
+- The number format of a price cell is checked. A currency it shows (`#,##0.00 [$€-407]`, `"₺"#,##0.00`,
+  `[$USD] #,##0.00`, or a word such as `#,##0.00 "EURO"`, `"Avro"`, `"Dolar"`, `"Türk Lirası"`) must match the
+  profile's `currency` (`currency-mismatch` error otherwise, as for CSV text). A word that several currencies share
+  ("Dollar", "Franc", "Krone") accepts any of them. A format with two currencies, an unknown symbol or a minor unit
+  (`"kuruş"`, `"cents"`) is an error too, and Excel's built-in currency formats, whose symbol depends on the
+  computer, are a `currency-unchecked` warning. Percent and date formats are `invalid-price` errors.
+- Prices are read as displayed: rounded to the decimals the format shows (a formula shown as `792.03` but stored as
+  `792.033644859813` reads as `792.03`), or to the currency's minor unit in General format. Each read reports its
+  roundings once as `price-rounded`: info when only digits nobody saw were dropped, a warning when the sheet showed
+  a different price (a `#,##0` format hiding cents, or General showing more decimals than the currency has).
 - A merged range's value belongs to its first column and repeats down that column, so a series merged over five
   rows applies to all five while a heading merged across the sheet does not leak into price columns. Merges that
   start in or above the header row never fill data rows.
@@ -333,17 +346,24 @@ formula price and a footnote. Its profile:
 - Row numbers count every line, blank ones included, so they match the row numbers Excel shows for the same file. A
   quoted field may span lines. A stray quote inside a field (`12" wide`) is a `malformed-field` warning; a quote
   that is never closed is a `malformed-field` error, because the lines after it were swallowed into one field.
+- Every row must have as many fields as the header row. A row with more (an unquoted `1,250.00` in a comma-separated
+  file) or fewer fields is a `field-count` error and is not read, because every column after the fault is shifted.
+  Empty trailing fields and header columns without a title do not count. Rows matched by a `skip` rule are skipped
+  before the check.
 
 ### What the tabular readers report
 
 | Code | Severity | When |
 |---|---|---|
 | `layout-mismatch` | error | Sheet, header row or a mapped column not found, a header matching several columns, an empty sheet, or no items at all (diffed, an empty list would remove every product). |
-| `invalid-price` | error | A price cell that is not an amount; the problem carries the row and the raw cell text. |
-| `currency-mismatch` | error | A price marked with another currency than the profile's. |
+| `invalid-price` | error | A price cell that is not an amount (including percent and date formats); the problem carries the row and the raw cell text. |
+| `currency-mismatch` | error | A price marked with another currency than the profile's, in its text or its number format, or a format whose currency cannot be identified. |
+| `currency-unchecked` | warning | Price cells in Excel's built-in currency formats, whose symbol depends on the computer. |
+| `price-rounded` | info / warning | Price cells stored more decimals than they show and were read rounded; a warning when the sheet showed a different price. |
 | `duplicate-key` | error | Two rows with the same normalized code; both rows stay in the snapshot. |
 | `missing-code` | error / warning | The code cell is an error value (error), or a row has a price but no code (warning). |
 | `malformed-field` | error / warning | A CSV quote that is never closed (error) or a stray quote (warning). |
+| `field-count` | error | A CSV row with more or fewer fields than the header; the row is not read. |
 | `no-prices` | warning | A row with a code but no price in any price column. |
 | `cell-error`, `formula-calculated` | warning | An error value in a text column; formulas the reader had to calculate. |
 | `skipped`, `encoding-fallback` | info | A `skip` rule matched; a CSV file was decoded as windows-1254. |
@@ -354,9 +374,9 @@ formula price and a footnote. Its profile:
   aliases (one column known by several names across editions) are not supported.
 - Legacy `.xls`, password-protected workbooks and `.ods` are not read; save as `.xlsx` first.
 - Hidden rows, columns and sheets are read like visible ones.
-- Currency symbols in Excel number formats are not checked; the profile's `currency` applies to numeric cells.
-- Prices come from the stored number, not the rounded display: a formula showing `1,234.57` that stores
-  `1234.5678` is read as `1234.5678`, and the diff shows it.
+- A currency symbol in a quoted literal is recognized when it is a known marker (`₺`, `TL`, `$`, `€`, `£`, `₽`) or
+  an ISO 4217 code; other words in a format (`"adet"`, `"+KDV"`) are ignored. `$` alone means USD unless a locale id
+  says otherwise (`[$$-C09]` is AUD).
 
 ## Reading PDF price lists
 
@@ -521,8 +541,10 @@ such as `dsc`), and a named group in `row.pattern` that is neither a field, mapp
 The reasoning is in [docs/DESIGN.md](docs/DESIGN.md). In short:
 
 - **Immutable records** for items, snapshots, changes and journal entries; a snapshot is evidence.
-- **Keys are normalized, codes are not**: `NW-01`, `nw 01` and `NW  01` share the key `NW 01`; the printed code
-  is kept verbatim, and a pure formatting change shows up as a `code` change.
+- **Keys are normalized, codes are not**: `NW-01`, `nw 01`, `NW  01` and `ＮＷ-０１` share the key `NW 01`
+  (invisible characters such as zero-width spaces are dropped); the printed code is kept verbatim, and a pure
+  formatting change shows up as a `code` change. `NW01` stays a different key, and the diff flags such a pair as
+  `LikelyRename`.
 - **`decimal`, never `double`**, with strict thousands-group validation, because a mis-read column usually shows
   up as a malformed number.
 - **Deterministic diff ids** (hash of key, field, old and new value) so a selection survives a re-run and an

@@ -181,6 +181,51 @@ public class CatalogDifferTests
     }
 
     [Fact]
+    public void A_code_that_only_changed_its_separators_is_flagged_as_a_likely_rename()
+    {
+        var old = Catalog.Snapshot(Catalog.Item("NW01", 310m), Catalog.Item("NW 02", 355m), Catalog.Item("NW 03", 400m));
+        var @new = Catalog.Snapshot(Catalog.Item("NW-01", 310m), Catalog.Item("NW 02", 355m), Catalog.Item("NW 04", 420m));
+
+        var changes = CatalogDiffer.Compare(old, @new).Changes.ToDictionary(c => c.Key);
+
+        var removed = changes["NW01"];
+        var added = changes["NW 01"];
+        Assert.Equal((ChangeKind.Removed, ChangeFlags.Removed | ChangeFlags.LikelyRename), (removed.Kind, removed.Flags));
+        Assert.Equal((ChangeKind.Added, ChangeFlags.LikelyRename), (added.Kind, added.Flags));
+        Assert.Contains("'NW-01'", removed.Note, StringComparison.Ordinal);
+        Assert.Contains("'NW01'", added.Note, StringComparison.Ordinal);
+        Assert.False(added.IsBlocked);
+
+        // Unrelated additions and removals are not paired.
+        Assert.Equal(ChangeFlags.Removed, changes["NW 03"].Flags);
+        Assert.Equal(ChangeFlags.None, changes["NW 04"].Flags);
+        Assert.Null(changes["NW 03"].Note);
+    }
+
+    [Fact]
+    public void A_likely_rename_keeps_the_other_flags_of_the_added_item()
+    {
+        var changes = CatalogDiffer.Compare(
+            Catalog.Snapshot(Catalog.Item("NW 01 A", 310m)),
+            Catalog.Snapshot(Catalog.Item("NW-01A", 0m))).Changes.ToDictionary(c => c.Key);
+
+        Assert.Equal(ChangeFlags.LikelyRename | ChangeFlags.SuspiciousZero, changes["NW 01A"].Flags);
+        Assert.Equal(ChangeFlags.Removed | ChangeFlags.LikelyRename, changes["NW 01 A"].Flags);
+    }
+
+    [Fact]
+    public void Codes_that_fold_to_the_same_key_stay_a_blocked_collision()
+    {
+        var old = Catalog.Snapshot(Catalog.Item("SK-10", 100m));
+        var @new = Catalog.Snapshot(Catalog.Item("ŞK-10", 100m, source: Catalog.Source(row: 3)), Catalog.Item("SK-10", 120m, source: Catalog.Source(row: 4)));
+
+        var change = Assert.Single(CatalogDiffer.Compare(old, @new).Changes);
+
+        Assert.Equal(("SK 10", ChangeFlags.KeyCollision), (change.Key, change.Flags));
+        Assert.True(change.IsBlocked);
+    }
+
+    [Fact]
     public void Ordering_and_ids_are_deterministic_regardless_of_input_order()
     {
         CatalogItem[] oldItems = [Catalog.Item("NW 03", 1m), Catalog.Item("NW 01", 1m, name: "A"), Catalog.Item("NW 02", 5m)];

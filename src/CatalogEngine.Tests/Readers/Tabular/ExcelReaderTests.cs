@@ -193,7 +193,7 @@ public class ExcelReaderTests
             var sheet = w.AddWorksheet("Price List");
             Fill(sheet, 1, ["PRODUCT CODE", "PRICE (USD)"], [123, 1234.5], [8690000000001d, 0.1 + 0.2], ["NW-03", "1.450"], ["NW-04", "$1,250.00"]);
             sheet.Cell("A2").Style.NumberFormat.Format = "00000";
-            sheet.Cell("B2").Style.NumberFormat.Format = "#,##0.00 [$₺-41F]";
+            sheet.Cell("B2").Style.NumberFormat.Format = "#,##0.00 [$$-409]";
         });
 
         var result = ReadExcel(document, Profile(columns: """{ "code": "PRODUCT CODE", "prices": { "List": "PRICE (USD)" } }"""));

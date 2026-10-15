@@ -60,6 +60,26 @@ public sealed class RollbackStateTests : IDisposable
         Assert.Equal([OldList], target.GetSnapshot().SourceFiles);
     }
 
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public void A_source_file_stays_while_another_entry_from_it_is_in_effect(string kind)
+    {
+        // One change set applied in two steps: the unflagged changes first, then the held removal.
+        var target = Create(kind);
+        var applier = new ChangeApplier(_time);
+        var changeSet = CatalogDiffer.Compare(Old(), New());
+        var first = applier.Apply(target, changeSet, changeSet.Changes.Where(c => c.Flags == ChangeFlags.None).Select(c => c.Id), "alice");
+        var second = applier.Apply(target, changeSet, changeSet.Changes.Where(c => c.Flags != ChangeFlags.None).Select(c => c.Id), "alice");
+        Assert.Equal([OldList, NewList], target.GetSnapshot().SourceFiles);
+
+        // The second step's removal still comes from the 2026 list, so rolling back the first step keeps the file.
+        applier.Rollback(target, first.Id, "bob");
+        Assert.Equal([OldList, NewList], target.GetSnapshot().SourceFiles);
+
+        applier.Rollback(target, second.Id, "bob");
+        Assert.Equal([OldList], target.GetSnapshot().SourceFiles);
+    }
+
     [Fact]
     public void JournalHistory_knows_which_entries_are_undone()
     {

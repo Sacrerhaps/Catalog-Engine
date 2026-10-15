@@ -1,4 +1,5 @@
 using CatalogEngine.Diff;
+using CatalogEngine.Targets;
 using CatalogEngine.Tests.Support;
 
 namespace CatalogEngine.Tests.Diff;
@@ -61,5 +62,18 @@ public class ChangeTests
     {
         var text = Change.FieldChanged("NW 01", ItemField.Price("A"), "1", "2", null, ChangeFlags.PriceJump).ToString();
         Assert.Contains("Field = price:A, Old = 1, New = 2, Flags = PriceJump", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_price_jump_too_large_for_a_percentage_is_still_flagged()
+    {
+        // (1e25 - 0.0001) / 0.0001 * 100 does not fit in a decimal.
+        var changeSet = CatalogDiffer.Compare(Catalog.Snapshot(Catalog.Item("NW 01", 0.0001m)), Catalog.Snapshot(Catalog.Item("NW 01", 1e25m)));
+
+        var change = Assert.Single(changeSet.Changes);
+        Assert.Equal(ChangeFlags.PriceJump, change.Flags);
+        Assert.Null(change.DeltaPercent);
+        ChangeApplier.Verify(changeSet);
+        Assert.Contains(change.Id, MarkdownReport.Render(changeSet), StringComparison.Ordinal);
     }
 }

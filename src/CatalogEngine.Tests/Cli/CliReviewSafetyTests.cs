@@ -141,6 +141,25 @@ public sealed class CliReviewSafetyTests : IDisposable
     }
 
     [Fact]
+    public void The_hint_for_a_held_currency_change_names_its_whole_unit()
+    {
+        var (targetDir, changes) = Prepare(
+            Catalog.Snapshot(Catalog.Item("A-1", 22001m, currency: "TRY")),
+            Catalog.Snapshot(Catalog.Item("A-1", 650m, currency: "USD")));
+        var unit = string.Join(',', CatalogJson.ReadChangeSet(changes).Changes.Select(c => c.Id));
+
+        var held = Run("apply", changes, "--target", targetDir);
+
+        var lines = held.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(l => l.StartsWith("Held for review", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, lines.Count);
+        Assert.All(lines, l => Assert.Contains($"--only {unit}", l, StringComparison.Ordinal));
+
+        // The suggested command is accepted.
+        Assert.Equal(0, Run("apply", changes, "--target", targetDir, "--only", unit).Code);
+        Assert.Equal("USD", Stored(targetDir, "A 1").Currency);
+    }
+
+    [Fact]
     public void Read_errors_must_be_allowed_explicitly_at_diff_and_at_apply()
     {
         var read = new CatalogSnapshotBuilder("northwind-test", _time)

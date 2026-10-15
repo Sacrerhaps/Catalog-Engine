@@ -17,4 +17,22 @@ public static class TabularProblemCodes
     /// (the following lines were swallowed into one field).
     /// </summary>
     public const string MalformedField = "malformed-field";
+
+    /// <summary>
+    /// A CSV row has more fields than the header (a delimiter inside an unquoted value) or fewer (a missing field).
+    /// Either way the columns after the fault are shifted, so the row is not read.
+    /// </summary>
+    public const string FieldCount = "field-count";
+
+    /// <summary>
+    /// Price cells stored more decimals than their number format shows (or, in General format, than the currency
+    /// has) and were read as rounded. Info when only sub-cent noise was dropped, a warning when the format hid cents.
+    /// </summary>
+    public const string PriceRounded = "price-rounded";
+
+    /// <summary>
+    /// Price cells use a built-in currency format, whose symbol depends on the computer that opens the file, so the
+    /// currency could not be checked against the profile.
+    /// </summary>
+    public const string CurrencyUnchecked = "currency-unchecked";
 }

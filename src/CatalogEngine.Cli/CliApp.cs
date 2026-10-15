@@ -220,6 +220,31 @@ internal static class CliApp
         return Success;
     }
 
+    /// <summary>
+    /// The changes to approve together with <paramref name="change"/>: the whole currency change of an item (the
+    /// applier refuses part of it), or both halves of a likely rename. Otherwise the change alone.
+    /// </summary>
+    private static List<Change> ReviewUnit(ChangeSet changeSet, Change change)
+    {
+        static string WithoutSpaces(string key) => key.Replace(" ", string.Empty, StringComparison.Ordinal);
+
+        if (change.Flags.HasFlag(ChangeFlags.CurrencyChanged))
+        {
+            return changeSet.Changes
+                .Where(c => !c.IsBlocked && c.Kind == ChangeKind.Changed && c.Key == change.Key && c.Flags.HasFlag(ChangeFlags.CurrencyChanged))
+                .ToList();
+        }
+
+        if (change.Flags.HasFlag(ChangeFlags.LikelyRename))
+        {
+            return changeSet.Changes
+                .Where(c => !c.IsBlocked && c.Flags.HasFlag(ChangeFlags.LikelyRename) && WithoutSpaces(c.Key) == WithoutSpaces(change.Key))
+                .ToList();
+        }
+
+        return [change];
+    }
+
     private static void ReportSkipped(TextWriter stdout, ChangeSet changeSet, IReadOnlyList<Change> held, bool explicitSelection)
     {
         if (explicitSelection)
@@ -229,7 +254,13 @@ internal static class CliApp
 
         foreach (var change in held)
         {
-            stdout.WriteLine($"Held for review ({change.Flags}): {change.Id} {change.Key} {change.Field}. Apply it with --only {change.Id} or --include-flagged.");
+            var unit = ReviewUnit(changeSet, change);
+            var hint = unit.Count == 1
+                ? $"Apply it with --only {change.Id} or --include-flagged."
+                : change.Flags.HasFlag(ChangeFlags.CurrencyChanged)
+                    ? $"A currency change is applied as a whole: --only {string.Join(',', unit.Select(c => c.Id))}, or --include-flagged."
+                    : $"Review it with the other half of the rename; apply both with --only {string.Join(',', unit.Select(c => c.Id))}, or --include-flagged.";
+            stdout.WriteLine($"Held for review ({change.Flags}): {change.Id} {change.Key} {change.Field}. {hint}");
         }
 
         foreach (var blocked in changeSet.Changes.Where(c => c.IsBlocked))

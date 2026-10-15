@@ -17,6 +17,8 @@ namespace CatalogEngine.Readers.Tabular;
 /// the header row never fill data rows.</item>
 /// <item>Numeric cells keep their stored value for prices (never the formatted text) and their displayed text for
 /// codes and text fields, so a code formatted "00000" keeps its leading zeros.</item>
+/// <item>The number format travels with the value (<see cref="CellNumberFormat"/>), so the binder can check the
+/// currency it shows, round to the decimals it shows and refuse percentages and dates as prices.</item>
 /// </list>
 /// </remarks>
 public sealed class ExcelReader : ICatalogReader
@@ -140,6 +142,7 @@ public sealed class ExcelReader : ICatalogReader
         // Covered cell → its range's first cell, only in the range's first column (see the class remarks).
         private readonly Dictionary<(int Row, int Column), IXLCell> _mergeOrigins = [];
         private readonly Dictionary<string, TabularCell> _originCache = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, CellNumberFormat> _formats = new(StringComparer.Ordinal);
 
         public SheetCells(IXLWorksheet sheet, int headerRow, int lastRow)
         {
@@ -253,9 +256,32 @@ public sealed class ExcelReader : ICatalogReader
                 XLDataType.Blank => TabularCell.Empty,
                 XLDataType.Text => new TabularCell(value.GetText()),
                 XLDataType.Error => new TabularCell(value.ToString(CultureInfo.InvariantCulture), IsError: true),
-                XLDataType.Number => new TabularCell(cell.GetFormattedString(CultureInfo.InvariantCulture), ToDecimal(value.GetNumber())),
+                XLDataType.Number => new TabularCell(cell.GetFormattedString(CultureInfo.InvariantCulture), ToDecimal(value.GetNumber()), Format: FormatOf(cell)),
+
+                // ClosedXML types a number as a date or time from its format; it is never a price.
+                XLDataType.DateTime or XLDataType.TimeSpan => new TabularCell(
+                    cell.GetFormattedString(CultureInfo.InvariantCulture),
+                    Format: FormatOf(cell) with { Kind = NumberFormatKind.DateTime, Decimals = null }),
                 _ => new TabularCell(cell.GetFormattedString(CultureInfo.InvariantCulture)),
             };
+        }
+
+        /// <summary>The cell's number format; built-in formats have an id and no code. Parsed once per code.</summary>
+        private CellNumberFormat FormatOf(IXLCell cell)
+        {
+            var format = cell.Style.NumberFormat;
+            var code = format.Format;
+            if (string.IsNullOrEmpty(code))
+            {
+                return format.NumberFormatId > 0 ? CellNumberFormat.FromBuiltIn(format.NumberFormatId) : CellNumberFormat.General;
+            }
+
+            if (!_formats.TryGetValue(code, out var parsed))
+            {
+                _formats[code] = parsed = CellNumberFormat.Parse(code);
+            }
+
+            return parsed;
         }
 
         /// <summary>

@@ -46,13 +46,11 @@ internal static class ChangeFlagRules
             flags |= ChangeFlags.SuspiciousZero;
         }
 
-        if (!currencyChanged && oldPrice is { } previous && previous != 0)
+        // A move too large to express as a percentage is above any threshold.
+        if (!currencyChanged && oldPrice is { } previous && previous != 0
+            && (Change.PercentChange(previous, newPrice.Value) is not { } percent || Math.Abs(percent) > threshold))
         {
-            var percent = Math.Abs((newPrice.Value - previous) / previous * 100m);
-            if (percent > threshold)
-            {
-                flags |= ChangeFlags.PriceJump;
-            }
+            flags |= ChangeFlags.PriceJump;
         }
 
         return flags;
@@ -65,23 +63,46 @@ internal static class ChangeFlagRules
             .Select(c => c.Key)
             .ToHashSet(StringComparer.Ordinal);
 
+    /// <summary>A key with its spaces removed; keys that only differ in separators compare equal this way.</summary>
+    public static string WithoutSeparators(string key) => key.Replace(" ", string.Empty, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Keys of added and removed items that differ only in separators from an item on the other side ("NW01" added,
+    /// "NW 01" removed), as the differ pairs them; such changes carry <see cref="ChangeFlags.LikelyRename"/>.
+    /// </summary>
+    public static HashSet<string> KeysWithLikelyRename(IEnumerable<Change> changes)
+    {
+        var sides = changes
+            .Where(c => c.Kind is ChangeKind.Added or ChangeKind.Removed && !c.IsCollisionShaped)
+            .ToLookup(c => WithoutSeparators(c.Key), StringComparer.Ordinal);
+        return sides
+            .Where(g => g.Any(c => c.Kind == ChangeKind.Added) && g.Any(c => c.Kind == ChangeKind.Removed))
+            .SelectMany(g => g.Select(c => c.Key))
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
     /// <summary>
     /// The flags <paramref name="change"/> must carry, or null when its content cannot be interpreted (a price that is
     /// not a canonical amount), which the caller reports as a malformed change.
     /// </summary>
-    public static ChangeFlags? Expected(Change change, decimal threshold, IReadOnlySet<string> keysWithCurrencyChange)
+    public static ChangeFlags? Expected(
+        Change change,
+        decimal threshold,
+        IReadOnlySet<string> keysWithCurrencyChange,
+        IReadOnlySet<string> keysWithLikelyRename)
     {
         if (change.IsCollisionShaped)
         {
             return ChangeFlags.KeyCollision;
         }
 
+        var rename = keysWithLikelyRename.Contains(change.Key) ? ChangeFlags.LikelyRename : ChangeFlags.None;
         switch (change.Kind)
         {
             case ChangeKind.Added:
-                return ForAddedItem(change.Item!);
+                return ForAddedItem(change.Item!) | rename;
             case ChangeKind.Removed:
-                return ChangeFlags.Removed;
+                return ChangeFlags.Removed | rename;
             case ChangeKind.Changed when change.Field == ItemField.Currency:
                 return ChangeFlags.CurrencyChanged;
             case ChangeKind.Changed when ItemField.IsPrice(change.Field, out _):

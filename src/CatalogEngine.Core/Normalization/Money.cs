@@ -13,10 +13,10 @@ public enum DecimalStyle
     /// </summary>
     Auto,
 
-    /// <summary>',' is the decimal separator; '.' and spaces group thousands (Turkish, German, French).</summary>
+    /// <summary>',' is the decimal separator; '.' groups thousands (Turkish, German, French).</summary>
     DecimalComma,
 
-    /// <summary>'.' is the decimal separator; ',' and spaces group thousands (English).</summary>
+    /// <summary>'.' is the decimal separator; ',' groups thousands (English).</summary>
     DecimalPoint,
 }
 
@@ -31,6 +31,13 @@ public readonly record struct MoneyValue(decimal Amount, string? Currency);
 /// exactly and a catalog diff must not report 0.01 changes that only exist in rounding. Thousands groups are
 /// validated (every group after the first has three digits) because a malformed group is the typical symptom of a
 /// mis-read PDF column, and silently accepting it would publish a wrong price.
+/// <para>
+/// Spaces are the riskiest separator: in text extracted from a PDF or typed into a cell, "310 320" is far more often
+/// two prices that ran together than one price of 310,320. A space therefore groups thousands only when it is a
+/// no-break space (U+00A0, U+202F, which number formatting inserts on purpose) or the profile opts in with
+/// <c>spaceThousands</c>, and in both cases only in valid three-digit groups of an amount that has a decimal part
+/// ("1 250,00", or "1 250,-").
+/// </para>
 /// </remarks>
 public static class Money
 {
@@ -44,6 +51,20 @@ public static class Money
         ["£"] = "GBP",
         ["₽"] = "RUB",
     };
+
+    // ISO 4217 currencies whose minor unit is not two decimals. Fund and metal codes without a minor unit are left
+    // out: they never appear on a price list.
+    private static readonly HashSet<string> ZeroDecimalCurrencies = new(StringComparer.Ordinal)
+    {
+        "BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF",
+    };
+
+    private static readonly HashSet<string> ThreeDecimalCurrencies = new(StringComparer.Ordinal)
+    {
+        "BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND",
+    };
+
+    private static readonly HashSet<string> FourDecimalCurrencies = new(StringComparer.Ordinal) { "CLF", "UYW" };
 
     /// <summary>
     /// Parses <paramref name="text"/>. Returns true with a null value for "no price" (empty, "-", "—"), true with a
@@ -59,7 +80,19 @@ public static class Money
     /// <param name="style">How to read separators.</param>
     /// <param name="value">The parsed amount, or null for an explicit "no price".</param>
     /// <param name="error">Why the text was rejected, for problem reports.</param>
-    public static bool TryParse(string? text, DecimalStyle style, out MoneyValue? value, out string? error)
+    public static bool TryParse(string? text, DecimalStyle style, out MoneyValue? value, out string? error) =>
+        TryParse(text, style, spaceThousands: false, out value, out error);
+
+    /// <inheritdoc cref="TryParse(string?, DecimalStyle, out MoneyValue?, out string?)"/>
+    /// <param name="text">Text to parse.</param>
+    /// <param name="style">How to read separators.</param>
+    /// <param name="spaceThousands">
+    /// Plain spaces (U+0020, U+2009) group thousands too, as in "1 250,00". No-break spaces always do. Either way a
+    /// space-grouped amount needs a decimal part, so "310 320" is never read as one number.
+    /// </param>
+    /// <param name="value">The parsed amount, or null for an explicit "no price".</param>
+    /// <param name="error">Why the text was rejected, for problem reports.</param>
+    public static bool TryParse(string? text, DecimalStyle style, bool spaceThousands, out MoneyValue? value, out string? error)
     {
         value = null;
         error = null;
@@ -70,18 +103,60 @@ public static class Money
             return true;
         }
 
-        if (!TrySplitCurrency(trimmed, out var number, out var currency, out error))
+        if (!TrySplitCurrency(trimmed, out var number, out var currency, out var wholeMarker, out error))
         {
             return false;
         }
 
-        if (!TryParseNumber(number, style, out var amount, out error))
+        if (!TryParseNumber(number, style, spaceThousands, wholeMarker, out var amount, out error))
         {
             return false;
         }
 
         value = new MoneyValue(amount, currency);
         return true;
+    }
+
+    /// <summary>
+    /// Resolves a currency marker as printed next to an amount ("₺", "TL", "$", "€", "USD") to an ISO 4217 code.
+    /// Any three ASCII letters are taken as a code; everything else must be a known symbol.
+    /// </summary>
+    public static bool TryResolveCurrency(string? marker, out string code)
+    {
+        code = string.Empty;
+        var token = marker?.Trim();
+        if (string.IsNullOrEmpty(token))
+        {
+            return false;
+        }
+
+        if (CurrencyTokens.TryGetValue(token, out var mapped))
+        {
+            code = mapped;
+            return true;
+        }
+
+        if (token.Length == 3 && token.All(char.IsAsciiLetter))
+        {
+            code = token.ToUpperInvariant();
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Decimal places of a currency's minor unit (ISO 4217): 2 for most, 0 for JPY or KRW, 3 for KWD or TND.
+    /// Used to round amounts that were stored with more precision than any price list shows.
+    /// </summary>
+    public static int MinorUnits(string currency)
+    {
+        ArgumentNullException.ThrowIfNull(currency);
+        var code = currency.Trim().ToUpperInvariant();
+        return ZeroDecimalCurrencies.Contains(code) ? 0
+            : ThreeDecimalCurrencies.Contains(code) ? 3
+            : FourDecimalCurrencies.Contains(code) ? 4
+            : 2;
     }
 
     /// <summary>Parses an amount or throws <see cref="FormatException"/>; returns null for "no price".</summary>
@@ -108,19 +183,39 @@ public static class Money
     private static bool IsBlank(string text) =>
         text.Length == 0 || text is "-" or "–" or "—" or "--" or "n/a" or "N/A";
 
-    private static bool TrySplitCurrency(string text, out string number, out string? currency, out string? error)
+    /// <summary>
+    /// Separates the number from currency markers. <paramref name="wholeMarker"/> is the separator that a dash replaced
+    /// the decimals after ("1.250,-" gives ','), or null.
+    /// </summary>
+    private static bool TrySplitCurrency(string text, out string number, out string? currency, out char? wholeMarker, out string? error)
     {
         currency = null;
         error = null;
+        wholeMarker = null;
         number = string.Empty;
         var builder = new StringBuilder(text.Length);
         var i = 0;
+
+        // A marker after digits ends the amount: "$310$320" is two prices, not 310,320.
+        string? markerAfterDigits = null;
 
         while (i < text.Length)
         {
             var ch = text[i];
             if (char.IsAsciiDigit(ch) || ch is '.' or ',' || IsGroupSpace(ch))
             {
+                if (wholeMarker is not null && !IsGroupSpace(ch))
+                {
+                    error = $"'{ch}' after the '{wholeMarker}-' that ends a whole amount";
+                    return false;
+                }
+
+                if (markerAfterDigits is not null && char.IsAsciiDigit(ch))
+                {
+                    error = $"currency marker '{markerAfterDigits}' between two numbers";
+                    return false;
+                }
+
                 builder.Append(ch);
                 i++;
                 continue;
@@ -135,9 +230,11 @@ public static class Money
 
             var token = text[start..i];
 
-            // Turkish lists often write whole amounts as "1.250,-": the dash replaces the decimals.
-            if (token.StartsWith('-') && builder.Length > 0 && builder[^1] is '.' or ',')
+            // Turkish lists often write whole amounts as "1.250,-": the dash replaces the decimals. What is left must
+            // then be a valid whole amount, which the number parser checks.
+            if (token.StartsWith('-') && wholeMarker is null && builder.Length > 0 && builder[^1] is '.' or ',')
             {
+                wholeMarker = builder[^1];
                 builder.Length--;
                 token = token[1..];
                 if (token.Length == 0)
@@ -159,6 +256,10 @@ public static class Money
             }
 
             currency = code;
+            if (builder.ToString().Any(char.IsAsciiDigit))
+            {
+                markerAfterDigits = token;
+            }
         }
 
         number = builder.ToString().Trim();
@@ -171,32 +272,34 @@ public static class Money
         return true;
     }
 
-    private static bool TryResolveCurrency(string token, out string code)
-    {
-        if (CurrencyTokens.TryGetValue(token, out var mapped))
-        {
-            code = mapped;
-            return true;
-        }
-
-        if (token.Length == 3 && token.All(char.IsAsciiLetter))
-        {
-            code = token.ToUpperInvariant();
-            return true;
-        }
-
-        code = string.Empty;
-        return false;
-    }
-
-    private static bool TryParseNumber(string text, DecimalStyle style, out decimal amount, out string? error)
+    private static bool TryParseNumber(string text, DecimalStyle style, bool spaceThousands, char? wholeMarker, out decimal amount, out string? error)
     {
         amount = 0;
         error = null;
 
-        var lastDot = text.LastIndexOf('.');
-        var lastComma = text.LastIndexOf(',');
-        var decimalSeparator = ResolveDecimalSeparator(text, style, lastDot, lastComma);
+        if (!spaceThousands && text.FirstOrDefault(IsPlainSpace) is var space and not '\0')
+        {
+            error = $"a space (U+{(int)space:X4}) inside the amount; if it groups thousands, set \"spaceThousands\" in the profile";
+            return false;
+        }
+
+        char? decimalSeparator;
+        if (wholeMarker is { } marker)
+        {
+            // "1.250,-": the dash stands for the decimals, so the marker must be this style's decimal separator and
+            // everything before it a whole amount.
+            if ((style == DecimalStyle.DecimalComma && marker != ',') || (style == DecimalStyle.DecimalPoint && marker != '.'))
+            {
+                error = $"'{marker}-' does not end a whole amount when the decimal separator is '{(style == DecimalStyle.DecimalComma ? ',' : '.')}'";
+                return false;
+            }
+
+            decimalSeparator = null;
+        }
+        else
+        {
+            decimalSeparator = ResolveDecimalSeparator(text, style, text.LastIndexOf('.'), text.LastIndexOf(','));
+        }
 
         string integerPart;
         var fractionPart = string.Empty;
@@ -216,8 +319,8 @@ public static class Money
             integerPart = text;
         }
 
-        var groups = integerPart.Split(['.', ',', ' ', ' ', ' ', ' '], StringSplitOptions.None);
-        if (groups.Length > 1 && decimalSeparator is { } dec && integerPart.Contains(dec, StringComparison.Ordinal))
+        var groups = integerPart.Split(['.', ',', ' ', '\u00A0', '\u202F', '\u2009'], StringSplitOptions.None);
+        if (groups.Length > 1 && (decimalSeparator ?? wholeMarker) is { } dec && integerPart.Contains(dec, StringComparison.Ordinal))
         {
             error = "decimal separator used twice";
             return false;
@@ -238,6 +341,13 @@ public static class Money
         if (MixedGroupSeparators(integerPart))
         {
             error = "mixed thousands separators";
+            return false;
+        }
+
+        // Without decimals, "310 320" is more likely two numbers than one: grouping by spaces needs ",00" or ",-".
+        if (decimalSeparator is null && wholeMarker is null && integerPart.Any(IsGroupSpace))
+        {
+            error = "space-separated digits without a decimal part (two numbers?)";
             return false;
         }
 
@@ -308,5 +418,9 @@ public static class Money
         return false;
     }
 
-    private static bool IsGroupSpace(char ch) => ch is ' ' or ' ' or ' ' or ' ';
+    /// <summary>Any space that may sit inside an amount: plain, thin, no-break or narrow no-break.</summary>
+    private static bool IsGroupSpace(char ch) => IsPlainSpace(ch) || ch is '\u00A0' or '\u202F';
+
+    /// <summary>Spaces that separate words as often as digit groups; they group thousands only on request.</summary>
+    private static bool IsPlainSpace(char ch) => ch is ' ' or '\u2009';
 }

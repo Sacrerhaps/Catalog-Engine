@@ -80,6 +80,7 @@ public sealed class ChangeApplier
         }
 
         var currencyKeys = ChangeFlagRules.KeysWithCurrencyChange(changeSet.Changes);
+        var renameKeys = ChangeFlagRules.KeysWithLikelyRename(changeSet.Changes);
         foreach (var change in changeSet.Changes)
         {
             if (!string.Equals(change.ComputeId(), change.Id, StringComparison.Ordinal))
@@ -88,7 +89,7 @@ public sealed class ChangeApplier
                     $"Change '{change.Id}' ({change.Key} {change.Field}) does not match its content; the change file was edited after the diff. Re-run the diff.");
             }
 
-            var expected = ChangeFlagRules.Expected(change, changeSet.PriceJumpThresholdPercent, currencyKeys)
+            var expected = ChangeFlagRules.Expected(change, changeSet.PriceJumpThresholdPercent, currencyKeys, renameKeys)
                 ?? throw new CatalogEngineException($"Change '{change.Id}' is malformed ({change.Kind} on '{change.Field}': '{change.Old}' -> '{change.New}').");
             if (expected != change.Flags)
             {
@@ -126,7 +127,7 @@ public sealed class ChangeApplier
                 ?? throw new CatalogEngineException($"Journal entry '{journalId}' has no recorded state for '{change.Key}'.")))
             .ToList();
 
-        return Execute(target, inverse, actor, JournalOperation.Rollback, journalId, entry.SourceFiles, before => Revert(before, entry), options ?? ApplyOptions.Default);
+        return Execute(target, inverse, actor, JournalOperation.Rollback, journalId, entry.SourceFiles, before => Revert(before, entry, journal), options ?? ApplyOptions.Default);
     }
 
     /// <summary>Dry run: the conflicts the given changes would hit against <paramref name="current"/>.</summary>
@@ -345,11 +346,37 @@ public sealed class ChangeApplier
             transition.Before?.Source),
     };
 
-    /// <summary>The catalog's source file list with <paramref name="entry"/>'s effect on it undone.</summary>
-    private static IReadOnlyList<SourceFile> Revert(IReadOnlyList<SourceFile> current, JournalEntry entry) =>
-        entry.CatalogSourceFilesBefore is { } before && entry.CatalogSourceFilesAfter is { } after
-            ? TransitionWriter.ApplySourceFileDelta(current, removed: TransitionWriter.Except(after, before), added: TransitionWriter.Except(before, after))
-            : current; // Older entry without a recorded list: leave the list as it is rather than guess.
+    /// <summary>
+    /// The catalog's source file list with <paramref name="entry"/>'s effect on it undone. A change set applied in
+    /// steps adds its file with the first step only, so the list is judged by use rather than by that one delta: a
+    /// file of the entry that the journal added goes when no other apply still in effect came from it, and stays while
+    /// one does. Files the catalog started with are never removed.
+    /// </summary>
+    private static IReadOnlyList<SourceFile> Revert(IReadOnlyList<SourceFile> current, JournalEntry entry, IReadOnlyList<JournalEntry> journal)
+    {
+        if (entry.CatalogSourceFilesBefore is not { } before || entry.CatalogSourceFilesAfter is not { } after)
+        {
+            return current; // Older entry without a recorded list: leave the list as it is rather than guess.
+        }
+
+        var rolledBack = JournalHistory.ActiveRollbacks(journal);
+        var stillUsed = journal
+            .Where(e => e.Id != entry.Id && e.Operation == JournalOperation.Apply && !rolledBack.ContainsKey(e.Id))
+            .SelectMany(e => e.SourceFiles)
+            .ToList();
+        var addedByJournal = journal
+            .Where(e => e.CatalogSourceFilesBefore is not null && e.CatalogSourceFilesAfter is not null)
+            .SelectMany(e => TransitionWriter.Except(e.CatalogSourceFilesAfter!, e.CatalogSourceFilesBefore!))
+            .ToList();
+        var ownFiles = entry.Operation == JournalOperation.Apply
+            ? TransitionWriter.Except(after, before).Concat(TransitionWriter.Except(entry.SourceFiles, TransitionWriter.Except(entry.SourceFiles, addedByJournal))).ToList()
+            : TransitionWriter.Except(after, before);
+
+        return TransitionWriter.ApplySourceFileDelta(
+            current,
+            removed: TransitionWriter.Except(ownFiles, stillUsed),
+            added: TransitionWriter.Except(before, after));
+    }
 
     private static string NewJournalId(DateTimeOffset now) =>
         now.UtcDateTime.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture)

@@ -50,6 +50,30 @@ public class ChangeSetIntegrityTests
     }
 
     [Fact]
+    public void Likely_rename_flags_are_derived_from_the_change_set_and_cannot_be_stripped()
+    {
+        var changeSet = CatalogDiffer.Compare(
+            Catalog.Snapshot(Catalog.Item("NW01", 310m), Catalog.Item("NW 03", 100m)),
+            Catalog.Snapshot(Catalog.Item("NW-01", 310m), Catalog.Item("NW 04", 100m)));
+        Assert.Equal(2, changeSet.Changes.Count(c => c.Flags.HasFlag(ChangeFlags.LikelyRename)));
+
+        ChangeApplier.Verify(changeSet);
+
+        var stripped = changeSet with
+        {
+            Changes = changeSet.Changes.Select(c => c with { Flags = c.Flags & ~ChangeFlags.LikelyRename }).ToList(),
+        };
+        Assert.Contains("NW 01", Assert.Throws<CatalogEngineException>(() => ChangeApplier.Verify(stripped)).Message, StringComparison.Ordinal);
+
+        // An unrelated addition does not become a rename by being edited into one.
+        var invented = changeSet with
+        {
+            Changes = changeSet.Changes.Select(c => c.Key == "NW 04" ? c with { Flags = c.Flags | ChangeFlags.LikelyRename } : c).ToList(),
+        };
+        Assert.Contains("NW 04", Assert.Throws<CatalogEngineException>(() => ChangeApplier.Verify(invented)).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Flags_are_checked_against_the_change_sets_own_threshold()
     {
         var lenient = CatalogDiffer.Compare(Old(), New(), new DiffOptions { PriceJumpThresholdPercent = 99m });
