@@ -27,8 +27,8 @@ internal static class CliApp
               Refuses a snapshot whose read had errors (rows may be missing) unless --allow-errors is given.
           apply <changes.json> --target <dir> [--only <id,id,...> | --include-flagged] [--actor <name>] [--force] [--allow-errors]
               Apply the listed ids, or every unflagged change, and write a journal entry. Flagged changes
-              (price jumps, zero or missing prices, removals, currency changes) are only applied when listed or with
-              --include-flagged. A currency change and its item's price changes are applied together or not at all.
+              (price jumps, zero or missing prices, removals, currency changes, values the target locked) are only
+              applied when listed or with --include-flagged. A currency change and its item's price changes are applied together or not at all.
           rollback <journalId> --target <dir> [--actor <name>] [--force]
               Apply the exact inverse of a journal entry.
           init <dir> [--from <snapshot.json>]
@@ -190,8 +190,8 @@ internal static class CliApp
         // whatever the file says (flags are not part of the change id).
         ChangeApplier.Verify(changeSet);
 
-        // Without an explicit selection, flagged changes (price jumps, zero or missing prices) are held back:
-        // a suspicious price must be looked at by a person before it reaches a live store.
+        // Without an explicit selection, flagged changes (price jumps, zero or missing prices, values the target
+        // locked...) are held back: a suspicious price must be looked at by a person before it reaches a live store.
         var held = new List<Change>();
         var selected = only;
         if (only.Count == 0)

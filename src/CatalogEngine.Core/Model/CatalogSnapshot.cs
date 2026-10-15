@@ -1,3 +1,7 @@
+using System.Collections.Immutable;
+using System.Text.Json.Serialization;
+using CatalogEngine.Diff;
+
 namespace CatalogEngine;
 
 /// <summary>
@@ -16,6 +20,7 @@ public sealed record CatalogSnapshot
     private readonly IReadOnlyList<SourceFile> _sourceFiles = [];
     private readonly IReadOnlyList<CatalogItem> _items = [];
     private readonly IReadOnlyList<Problem> _problems = [];
+    private readonly ImmutableSortedDictionary<string, IReadOnlyList<string>> _locks = ImmutableSortedDictionary<string, IReadOnlyList<string>>.Empty;
 
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
@@ -46,6 +51,27 @@ public sealed record CatalogSnapshot
     {
         get => _problems;
         init => _problems = Guard.NoNullEntries(value, "problems");
+    }
+
+    /// <summary>
+    /// Fields the catalog's owner protects, by item key (see <see cref="TargetLocks"/>): a target reports the values a
+    /// person set by hand, and the differ holds every change touching them with <see cref="ChangeFlags.TargetLocked"/>.
+    /// Only the old side of a diff (the catalog being changed) is consulted. Empty for a supplier's price list.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> Locks
+    {
+        get => _locks;
+        init => _locks = TargetLocks.Normalize(value, "locks");
+    }
+
+    /// <summary><see cref="Locks"/> as written to JSON: left out when empty, so snapshots without locks stay as they were.</summary>
+    [JsonInclude]
+    [JsonPropertyName("locks")]
+    private IReadOnlyDictionary<string, IReadOnlyList<string>>? LocksJson
+    {
+        get => _locks.Count == 0 ? null : _locks;
+        init => _locks = TargetLocks.Normalize(value, "locks");
     }
 
     public static CatalogSnapshot Empty { get; } = new();

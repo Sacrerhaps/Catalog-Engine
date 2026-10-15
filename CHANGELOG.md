@@ -3,6 +3,23 @@
 All notable changes to Catalog Engine. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor version may break the API).
 
+## Unreleased
+
+### Added
+
+- **Catalog Target API v1** (`docs/target-api-v1.md`, `docs/target-api-v1.openapi.json`): the neutral contract
+  between the engine and a store. `GET snapshot` (items with key, code, series, name, type, attributes, prices as
+  decimal strings, currency, active, locks; plus an etag), `POST changes` (a change set applied all or nothing, each
+  change checked against the old value it expects; `409` lists every conflict; replaying a change set id returns the
+  original receipt), optional `GET health`, Bearer API keys. Removal is deactivation; nothing is deleted.
+- **`CatalogEngine.Connectors.Contract`**: wire types, value rules (`TargetValues`), a typed client
+  (`TargetApiClient`), an in-memory `ReferenceTarget` that follows the document, and `TargetConformance`, a kit that
+  checks any store over HTTP (authentication, snapshot shape, creation, field changes, numeric price comparison,
+  atomic conflicts, validation, idempotency, deactivation, health, locks). It does not reference the engine.
+- **`TargetLocked` flag.** `CatalogSnapshot.Locks` holds the values a target protects (field paths, `price:*`,
+  `attr:*`, `active`, `item`); the differ flags every change they cover, the CLI holds it until selected, and the
+  change set records the locks it was judged by (`old.locks`) so the applier verifies the flag like any other.
+
 ## 0.1.1 - 2026-10-15
 
 Safety fixes from a review of 0.1.0. Each one closes a way in which a wrong price, a lost row or an unreviewed

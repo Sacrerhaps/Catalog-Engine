@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 
 namespace CatalogEngine.Diff;
@@ -7,6 +8,7 @@ public sealed record SnapshotInfo(string? ProfileName, DateTimeOffset CreatedUtc
 {
     private readonly IReadOnlyList<SourceFile> _sourceFiles = Guard.NoNullEntries(SourceFiles ?? [], "sourceFiles");
     private readonly IReadOnlyList<Problem> _readErrors = [];
+    private readonly ImmutableSortedDictionary<string, IReadOnlyList<string>> _locks = ImmutableSortedDictionary<string, IReadOnlyList<string>>.Empty;
 
     public IReadOnlyList<SourceFile> SourceFiles
     {
@@ -23,6 +25,26 @@ public sealed record SnapshotInfo(string? ProfileName, DateTimeOffset CreatedUtc
     {
         get => _readErrors;
         init => _readErrors = Guard.NoNullEntries(value ?? [], "readErrors");
+    }
+
+    /// <summary>
+    /// The snapshot's <see cref="CatalogSnapshot.Locks"/> for the keys the change set touches: what the changes'
+    /// <see cref="ChangeFlags.TargetLocked"/> flags were derived from, so the applier can derive them again.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> Locks
+    {
+        get => _locks;
+        init => _locks = TargetLocks.Normalize(value, "locks");
+    }
+
+    /// <summary><see cref="Locks"/> as written to JSON: left out when empty.</summary>
+    [JsonInclude]
+    [JsonPropertyName("locks")]
+    private IReadOnlyDictionary<string, IReadOnlyList<string>>? LocksJson
+    {
+        get => _locks.Count == 0 ? null : _locks;
+        init => _locks = TargetLocks.Normalize(value, "locks");
     }
 
     public static SnapshotInfo From(CatalogSnapshot snapshot)

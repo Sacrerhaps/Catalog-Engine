@@ -89,7 +89,7 @@ public sealed class ChangeApplier
                     $"Change '{change.Id}' ({change.Key} {change.Field}) does not match its content; the change file was edited after the diff. Re-run the diff.");
             }
 
-            var expected = ChangeFlagRules.Expected(change, changeSet.PriceJumpThresholdPercent, currencyKeys, renameKeys)
+            var expected = ChangeFlagRules.Expected(change, changeSet.PriceJumpThresholdPercent, currencyKeys, renameKeys, changeSet.Old.Locks)
                 ?? throw new CatalogEngineException($"Change '{change.Id}' is malformed ({change.Kind} on '{change.Field}': '{change.Old}' -> '{change.New}').");
             if (expected != change.Flags)
             {

@@ -57,6 +57,13 @@ public enum ChangeFlags
     /// whose code was reformatted. Keys stay strict, so applying both would replace the item; review them together.
     /// </summary>
     LikelyRename = 64,
+
+    /// <summary>
+    /// The target reports the field as protected (<see cref="CatalogSnapshot.Locks"/>): a person set it by hand in the
+    /// store. The change is held until a person approves overwriting it; for added or removed items, the item's
+    /// listing itself is protected.
+    /// </summary>
+    TargetLocked = 128,
 }
 
 /// <summary>

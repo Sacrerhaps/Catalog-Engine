@@ -64,6 +64,7 @@ public static class CatalogDiffer
         }
 
         var ordered = changes
+            .Select(c => TargetLocks.Covers(oldSnapshot.Locks, c) ? Locked(c) : c)
             .OrderBy(c => c.Key, StringComparer.Ordinal)
             .ThenBy(c => ItemField.Rank(c.Field))
             .ThenBy(c => c.Field, StringComparer.Ordinal)
@@ -72,7 +73,7 @@ public static class CatalogDiffer
         return new ChangeSet
         {
             CreatedUtc = (time ?? TimeProvider.System).GetUtcNow(),
-            Old = SnapshotInfo.From(oldSnapshot),
+            Old = SnapshotInfo.From(oldSnapshot) with { Locks = TargetLocks.Restrict(oldSnapshot.Locks, ordered.Select(c => c.Key).Distinct(StringComparer.Ordinal)) },
             New = SnapshotInfo.From(newSnapshot),
             PriceJumpThresholdPercent = options.PriceJumpThresholdPercent,
             Changes = ordered,
@@ -153,6 +154,20 @@ public static class CatalogDiffer
         }
 
         return pairs;
+    }
+
+    /// <summary>
+    /// Holds a change the target protects (a value set by hand in the store) for review. Only the old side's locks
+    /// count: they belong to the catalog being changed.
+    /// </summary>
+    private static Change Locked(Change change)
+    {
+        const string note = "The target protects this value (set by hand in the store); it is only overwritten when a person approves it.";
+        return change with
+        {
+            Flags = change.Flags | ChangeFlags.TargetLocked,
+            Note = change.Note is null ? note : $"{change.Note} {note}",
+        };
     }
 
     private static ChangeFlags RenameFlag(List<CatalogItem>? counterparts) =>

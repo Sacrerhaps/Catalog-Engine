@@ -3,8 +3,8 @@ using System.Globalization;
 namespace CatalogEngine.Diff;
 
 /// <summary>
-/// The review flags a change must carry, derived from its content and the change set's price jump threshold. The
-/// differ flags changes with these rules and the applier derives the flags again, so a change file whose flags were
+/// The review flags a change must carry, derived from its content, the change set's price jump threshold and the
+/// target's locks the change set records (<see cref="SnapshotInfo.Locks"/>). The differ flags changes with these rules and the applier derives the flags again, so a change file whose flags were
 /// removed or edited is refused instead of trusted. Flags are deliberately not part of the change id: the id names
 /// the difference, and must not change when the same difference is reviewed under another threshold.
 /// </summary>
@@ -83,19 +83,31 @@ internal static class ChangeFlagRules
 
     /// <summary>
     /// The flags <paramref name="change"/> must carry, or null when its content cannot be interpreted (a price that is
-    /// not a canonical amount), which the caller reports as a malformed change.
+    /// not a canonical amount), which the caller reports as a malformed change. <c>locks</c> are the target's locks the
+    /// change set was diffed against (<see cref="SnapshotInfo.Locks"/>).
     /// </summary>
     public static ChangeFlags? Expected(
         Change change,
         decimal threshold,
         IReadOnlySet<string> keysWithCurrencyChange,
-        IReadOnlySet<string> keysWithLikelyRename)
+        IReadOnlySet<string> keysWithLikelyRename,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> locks)
     {
         if (change.IsCollisionShaped)
         {
             return ChangeFlags.KeyCollision;
         }
 
+        var expected = ExpectedFromContent(change, threshold, keysWithCurrencyChange, keysWithLikelyRename);
+        return expected is { } flags && TargetLocks.Covers(locks, change) ? flags | ChangeFlags.TargetLocked : expected;
+    }
+
+    private static ChangeFlags? ExpectedFromContent(
+        Change change,
+        decimal threshold,
+        IReadOnlySet<string> keysWithCurrencyChange,
+        IReadOnlySet<string> keysWithLikelyRename)
+    {
         var rename = keysWithLikelyRename.Contains(change.Key) ? ChangeFlags.LikelyRename : ChangeFlags.None;
         switch (change.Kind)
         {

@@ -1,0 +1,655 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Catalog Target API",
+    "version": "1.0.0",
+    "summary": "The neutral contract between a catalog client and a store: read the catalog, apply checked change sets.",
+    "description": "Normative text: docs/target-api-v1.md. A store implements these endpoints under a base URL of its choice ({base}); paths below are relative to it. Changes are optimistic (every change states the value it expects to replace) and atomic (all or nothing); removal is deactivation, never deletion; a change set id makes retries safe; money is a decimal string."
+  },
+  "servers": [
+    {
+      "url": "{base}",
+      "variables": {
+        "base": {
+          "default": "https://store.example/api/catalog/v1",
+          "description": "The store's base URL (HTTPS except on localhost)."
+        }
+      }
+    }
+  ],
+  "security": [
+    {
+      "bearerApiKey": []
+    }
+  ],
+  "paths": {
+    "/snapshot": {
+      "get": {
+        "operationId": "getSnapshot",
+        "summary": "The whole catalog as the store holds it now.",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Optional; a store MAY answer 304 when the token still matches."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The catalog.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "SHOULD carry the snapshot's etag, quoted."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (only when If-None-Match was sent and is supported)."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/changes": {
+      "post": {
+        "operationId": "postChanges",
+        "summary": "Apply a change set: all of it or nothing.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSet"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Applied, or a replay of an applied change set with the same changes (the original receipt, unchanged).",
+            "headers": {
+              "Idempotent-Replayed": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                },
+                "description": "SHOULD be sent on a replay."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request breaks the contract (code invalid_request). Nothing was applied.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "A precondition failed (code conflict); conflicts lists every failing change. Nothing was applied.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "More changes than the store accepts in one set (code too_large); stores accept at least 1,000.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The store cannot hold a value exactly (code unsupported_value), or the changeSetId belongs to a different applied change set (code change_set_id_reused). Nothing was applied.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Optional liveness and key check.",
+        "responses": {
+          "200": {
+            "description": "The store serves the API.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not implemented; clients fall back to GET snapshot.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerApiKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Authorization: Bearer <api key>. Keys are issued by the store and never accepted in the URL or body."
+      }
+    },
+    "schemas": {
+      "Key": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "pattern": "^[^\\s\\u0000-\\u001F\\u007F]([^\\u0000-\\u001F\\u007F]*[^\\s\\u0000-\\u001F\\u007F])?$",
+        "description": "Item identity (also used for codes): 1 to 200 characters, no control characters, no leading or trailing white space. Compared ordinally."
+      },
+      "Id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+        "description": "Change set or change id."
+      },
+      "Money": {
+        "type": "string",
+        "pattern": "^[0-9]{1,18}(\\.[0-9]{1,10})?$",
+        "description": "Non-negative decimal string, '.' as decimal separator. Compared numerically ('310' equals '310.00')."
+      },
+      "Currency": {
+        "type": "string",
+        "pattern": "^[A-Z]{3}$",
+        "description": "ISO 4217 code."
+      },
+      "Text": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^\\S(.*\\S)?$",
+        "description": "Non-empty, no leading or trailing white space."
+      },
+      "FieldPath": {
+        "type": "string",
+        "pattern": "^(item|code|series|name|type|currency|active|attr:.+|price:.+)$",
+        "description": "code, series, name, type, currency, active, attr:<name>, price:<point>, or item (creation only). Names after the prefix are non-empty, trimmed and not '*'."
+      },
+      "Attributes": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/components/schemas/Text"
+        },
+        "description": "Attribute name to value; {} when none."
+      },
+      "Prices": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/components/schemas/Money"
+        },
+        "description": "Price point name to money string; {} when none."
+      },
+      "Item": {
+        "type": "object",
+        "required": [
+          "key",
+          "code",
+          "currency",
+          "active"
+        ],
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/Key"
+          },
+          "code": {
+            "$ref": "#/components/schemas/Key"
+          },
+          "series": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Text"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Text"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Text"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attributes": {
+            "$ref": "#/components/schemas/Attributes"
+          },
+          "prices": {
+            "$ref": "#/components/schemas/Prices"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "active": {
+            "type": "boolean",
+            "description": "False for a removed (deactivated) item. Inactive items are listed too."
+          },
+          "locks": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Values the store protects: field paths, 'price:*', 'attr:*', 'active' or 'item'. A review signal for the client, not a write barrier."
+          }
+        }
+      },
+      "Snapshot": {
+        "type": "object",
+        "required": [
+          "etag",
+          "items"
+        ],
+        "properties": {
+          "etag": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Opaque version token of the whole catalog."
+          },
+          "generatedUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "description": "Every item, active and inactive."
+          }
+        }
+      },
+      "NewItem": {
+        "type": "object",
+        "required": [
+          "code",
+          "currency"
+        ],
+        "description": "Content of an item to create: Item without key, active and locks. A created item is active and has no locks.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/Key"
+          },
+          "series": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Text"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Text"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Text"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attributes": {
+            "$ref": "#/components/schemas/Attributes"
+          },
+          "prices": {
+            "$ref": "#/components/schemas/Prices"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          }
+        }
+      },
+      "Change": {
+        "type": "object",
+        "required": [
+          "id",
+          "key",
+          "field"
+        ],
+        "description": "One change. For field 'item', old and new are null and item is required; otherwise item is absent, old is the value the field must hold now (compared per section 3.3) and new the value to write (null removes it where allowed).",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "key": {
+            "$ref": "#/components/schemas/Key"
+          },
+          "field": {
+            "$ref": "#/components/schemas/FieldPath"
+          },
+          "old": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "new": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "item": {
+            "$ref": "#/components/schemas/NewItem"
+          }
+        }
+      },
+      "ChangeSet": {
+        "type": "object",
+        "required": [
+          "changeSetId",
+          "actor",
+          "changes"
+        ],
+        "properties": {
+          "changeSetId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Text"
+              }
+            ],
+            "maxLength": 200
+          },
+          "changes": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "description": "Applied all or nothing, each change checked against the catalog as it was before the set. At most one change per key and field; a created key has no other change in the set."
+          }
+        }
+      },
+      "Receipt": {
+        "type": "object",
+        "required": [
+          "changeSetId",
+          "receiptId",
+          "appliedIds",
+          "etag",
+          "appliedUtc"
+        ],
+        "properties": {
+          "changeSetId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "receiptId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The store's journal entry for the change set."
+          },
+          "appliedIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "Every change id, in request order."
+          },
+          "etag": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Version token right after the change set was applied."
+          },
+          "appliedUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Conflict": {
+        "type": "object",
+        "required": [
+          "changeId",
+          "key",
+          "field",
+          "reason"
+        ],
+        "properties": {
+          "changeId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "key": {
+            "$ref": "#/components/schemas/Key"
+          },
+          "field": {
+            "$ref": "#/components/schemas/FieldPath"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "exists",
+              "not_found",
+              "value_mismatch"
+            ]
+          },
+          "expected": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The change's old value (value_mismatch only)."
+          },
+          "actual": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The field's current value (value_mismatch only)."
+          }
+        }
+      },
+      "RequestError": {
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "changeId": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "required": [
+          "title",
+          "status",
+          "code"
+        ],
+        "description": "RFC 9457 problem details. Clients branch on status and code only.",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "invalid_request",
+              "unauthorized",
+              "forbidden",
+              "not_found",
+              "conflict",
+              "too_large",
+              "unsupported_value",
+              "change_set_id_reused"
+            ]
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestError"
+            }
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Conflict"
+            },
+            "description": "409 only: every change whose precondition failed, and only those."
+          },
+          "etag": {
+            "type": "string",
+            "description": "409 only: the catalog's current version token."
+          }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "required": [
+          "status",
+          "apiVersion"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          },
+          "apiVersion": {
+            "type": "string",
+            "enum": [
+              "1"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Missing, malformed or unknown API key (code unauthorized). Nothing was read or written.",
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string",
+              "example": "Bearer"
+            }
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The key may not perform this request (code forbidden).",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    }
+  }
+}

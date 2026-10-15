@@ -72,6 +72,7 @@ flowchart LR
 | `CatalogEngine.Core` | Model (`CatalogItem`, `CatalogSnapshot`, `SourceRef`), key and money normalization, `CatalogDiffer`, `ChangeSet`, `ChangeApplier`, `ITarget` + `JsonFileTarget` + `InMemoryTarget`, profile types and loader, reader abstraction. No dependencies. |
 | `CatalogEngine.Readers` | Profile-driven readers: Excel (ClosedXML), CSV (CsvHelper), PDF (PdfPig). |
 | `CatalogEngine.Cli` | `catalog-engine` command-line tool. |
+| `CatalogEngine.Connectors.Contract` | The neutral [Catalog Target API v1](docs/target-api-v1.md) ([OpenAPI](docs/target-api-v1.openapi.json)) through which the engine reaches a live store: wire types, value rules, a typed client, an in-memory reference target, and a conformance kit that checks any store over HTTP. No dependency on the engine; a store implements the API with its own code. |
 | `CatalogEngine.Tests` | xUnit tests, all on fabricated data. |
 
 ## Quick start
@@ -147,10 +148,11 @@ Exit codes: `0` success, `1` usage error, `2` refused or failed (conflicts, read
 | `Removed` | An item is missing from the new snapshot (often a row the reader skipped, not a discontinued product). | Review hint; held by the CLI unless selected. |
 | `CurrencyChanged` | The item's currency changes; set on the currency change and on every price change of that item. | Held by the CLI unless selected; the currency change and its price changes are applied together or not at all, and no delta or percentage is computed across currencies. |
 | `LikelyRename` | An added and a removed key differ only in separators (`NW01` / `NW-01`). Both changes are flagged, with a note naming the other half. | Review hint; held by the CLI unless selected. Apply both to replace the item, or neither. |
+| `TargetLocked` | The old snapshot's `locks` (values a target protects, see [Catalog Target API v1](docs/target-api-v1.md)) cover the change's field, or the item's listing for an added or removed item. | Review hint; held by the CLI unless selected. The locks the flags were derived from are recorded in the change set (`old.locks`). |
 | `KeyCollision` | A key occurs more than once in either snapshot. | **Blocks** the change; fix the source or profile and diff again. |
 
 Flags are not part of the change id. `apply` derives every change's flags again from its content and the change
-set's `priceJumpThresholdPercent`, and refuses a change file whose flags differ, so deleting `"flags"` from
+set's `priceJumpThresholdPercent` and `old.locks`, and refuses a change file whose flags differ, so deleting `"flags"` from
 `changes.json` cannot release a held change. The threshold itself is a visible review setting (it is printed in the
 report); choosing another one means running `diff --price-jump` again.
 

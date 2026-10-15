@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>CatalogEngine.Connectors.Contract</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>CatalogEngine.Connectors.Contract</PackageId>
+    <Description>The neutral Catalog Target API v1: wire DTOs, value rules, a typed client, an in-memory reference target and a conformance kit that checks any target implementation over HTTP.</Description>
+  </PropertyGroup>
+  <!--
+    Deliberately no reference to CatalogEngine.Core: this is the contract between the engine and a store, and it must
+    not carry engine types. A store implements it from docs/target-api-v1.md and the OpenAPI document alone.
+  -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="CatalogEngine.Tests" />
+  </ItemGroup>
+</Project>

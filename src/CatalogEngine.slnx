@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="CatalogEngine.Cli/CatalogEngine.Cli.csproj" />
+  <Project Path="CatalogEngine.Connectors.Contract/CatalogEngine.Connectors.Contract.csproj" />
   <Project Path="CatalogEngine.Core/CatalogEngine.Core.csproj" />
   <Project Path="CatalogEngine.Readers/CatalogEngine.Readers.csproj" />
   <Project Path="CatalogEngine.Tests/CatalogEngine.Tests.csproj" />
