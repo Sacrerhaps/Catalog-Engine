@@ -366,7 +366,7 @@ internal sealed class TabularBinder
         { Kind: NumberFormatKind.Percent } => (ProblemCodes.InvalidPrice, $"is formatted as a percentage ('{format.Code}'), not a price"),
         { Kind: NumberFormatKind.DateTime } => (ProblemCodes.InvalidPrice, $"is formatted as a date or time ('{format.Code}'), not a price"),
         { CurrencyProblem: { } problem } => (ProblemCodes.CurrencyMismatch, $"has a number format that {problem} ('{format.Code}'), so its currency cannot be checked against the profile's {_currency}"),
-        { Currency: { } currency } when currency != _currency => (ProblemCodes.CurrencyMismatch, $"is formatted in {currency} ('{format.Code}'), but the profile reads {_currency}"),
+        { CurrencyCodes.Count: > 0 } when !format.CurrencyCodes.Contains(_currency) => (ProblemCodes.CurrencyMismatch, $"is formatted in {format.DescribeCurrency()} ('{format.Code}'), but the profile reads {_currency}"),
         _ => null,
     };
 

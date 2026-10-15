@@ -81,7 +81,8 @@ groups thousands only when it is a no-break space (U+00A0, U+202F, which number 
 the profile sets `spaceThousands`, and then only in valid three-digit groups of an amount with a decimal part
 (`1 250,00`, `1 250,-`). Without a decimal part, space-separated digits are rejected even with the opt-in. The
 whole-amount form `1.250,-` is checked the same way: the dash must follow the decimal separator and what precedes it
-must be a valid whole amount, so `1.25,-` is rejected rather than read as 1.25.
+must be a valid whole amount, so `1.25,-` is rejected rather than read as 1.25. A currency marker ends an amount
+for the same reason: `$310$320` or `310TL320` is two prices, not 310,320, and is rejected.
 
 ## Duplicates are errors
 
@@ -171,9 +172,12 @@ formatted `00000` keeps its leading zeros. A merged range belongs to its first c
 merged over five rows labels all five, and a title merged across the sheet does not leak into price columns.
 
 The stored number is not the whole story, though: the number format holds the currency and the precision the
-supplier saw. So the format is parsed too. A currency it names (`[$€-407]`, `"₺"`, `[$USD]`) must match the
-profile's, exactly as a marker in CSV text must; a format naming two currencies or an unknown symbol is an error,
-and a built-in currency format (whose symbol depends on the computer opening the file) is a warning. Percent and
+supplier saw. So the format is parsed too. A currency it names (`[$€-407]`, `"₺"`, `[$USD]`, or a word in its
+literal text: `"EURO"`, `"Avro"`, `"Dolar"`, `"Türk Lirası"`) must match the profile's, exactly as a marker in CSV
+text must. Words are folded like keys, so case, diacritics and the Turkish dotless i do not matter, and a word that
+several currencies share ("Dollar") is checked against all of them rather than guessed. A format naming two
+currencies, an unknown symbol or a minor unit ("kuruş", which would make 125000 mean 1,250 lira) is an error, and a
+built-in currency format (whose symbol depends on the computer opening the file) is a warning. Percent and
 date formats are never prices. The stored value is rounded to the decimals the format shows, so a formula shown as
 `792.03` is not published as `792.033644859813`; General cells round to the currency's minor unit. Each read
 reports its roundings once, as a warning when the price on screen differs from the price read (a format that hides

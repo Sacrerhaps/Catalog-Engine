@@ -196,6 +196,9 @@ public static class Money
         var builder = new StringBuilder(text.Length);
         var i = 0;
 
+        // A marker after digits ends the amount: "$310$320" is two prices, not 310,320.
+        string? markerAfterDigits = null;
+
         while (i < text.Length)
         {
             var ch = text[i];
@@ -203,7 +206,13 @@ public static class Money
             {
                 if (wholeMarker is not null && !IsGroupSpace(ch))
                 {
-                    error = $"'{ch}' after the '{wholeMarker},-' that ends a whole amount";
+                    error = $"'{ch}' after the '{wholeMarker}-' that ends a whole amount";
+                    return false;
+                }
+
+                if (markerAfterDigits is not null && char.IsAsciiDigit(ch))
+                {
+                    error = $"currency marker '{markerAfterDigits}' between two numbers";
                     return false;
                 }
 
@@ -247,6 +256,10 @@ public static class Money
             }
 
             currency = code;
+            if (builder.ToString().Any(char.IsAsciiDigit))
+            {
+                markerAfterDigits = token;
+            }
         }
 
         number = builder.ToString().Trim();

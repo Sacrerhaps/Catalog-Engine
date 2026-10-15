@@ -60,6 +60,97 @@ public class CellNumberFormatTests
     }
 
     [Theory]
+    [InlineData("#,##0.00 \"EURO\"", "EUR")]
+    [InlineData("#,##0.00 \"Euro\"", "EUR")]
+    [InlineData("#,##0.00 \"euros\"", "EUR")]
+    [InlineData("#,##0.00 \"Avro\"", "EUR")]
+    [InlineData("[$Euro-407] #,##0.00", "EUR")]
+    [InlineData("#,##0.00 \"Türk Lirası\"", "TRY")]
+    [InlineData("#,##0.00 \"lira\"", "TRY")]
+    [InlineData("#,##0.00 \"Sterlin\"", "GBP")]
+    [InlineData("#,##0.00 \"руб.\"", "RUB")]
+    [InlineData("#,##0.00 \"Yen\"", "JPY")]
+    [InlineData("\"$\"#,##0.00;-#,##0.00 \"Dollar\"", "USD")]  // the symbol settles which dollar
+    public void Currencies_written_as_words_are_recognised(string code, string currency)
+    {
+        var format = CellNumberFormat.Parse(code);
+
+        Assert.Equal(currency, format.Currency);
+        Assert.Null(format.CurrencyProblem);
+    }
+
+    [Theory]
+    [InlineData("#,##0.00 \"Dolar\"", "USD", "CAD")]
+    [InlineData("#,##0.00 \"Dollars\"", "USD", "AUD")]
+    [InlineData("#,##0.00 \"Franken\"", "CHF", "XOF")]
+    public void A_word_shared_by_several_currencies_names_all_of_them(string code, string one, string other)
+    {
+        var format = CellNumberFormat.Parse(code);
+
+        Assert.Null(format.Currency);
+        Assert.Null(format.CurrencyProblem);
+        Assert.Contains(one, format.CurrencyCodes);
+        Assert.Contains(other, format.CurrencyCodes);
+        Assert.DoesNotContain("TRY", format.CurrencyCodes);
+    }
+
+    [Theory]
+    [InlineData("#,##0 \"kuruş\"", "'kuruş'")]
+    [InlineData("0 \"cents\"", "'cents'")]
+    [InlineData("#,##0.00 \"€\";-#,##0.00 \"Dolar\"", "both Dolar and EUR")]
+    public void Minor_units_and_contradicting_words_are_problems(string code, string expected)
+    {
+        var format = CellNumberFormat.Parse(code);
+
+        Assert.Empty(format.CurrencyCodes);
+        Assert.Contains(expected, format.CurrencyProblem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_price_whose_format_names_another_currency_in_words_is_an_error()
+    {
+        // Each cell stores 1250; only the format says which currency the supplier meant.
+        string[] formats = ["#,##0.00 \"EURO\"", "#,##0.00 \"Euro\"", "#,##0.00 \"Dolar\"", "#,##0.00 \"Avro\"", "#,##0.00 \"Türk Lirası\"", "#,##0.00 \"TL\"", "#,##0 \"kuruş\""];
+        var document = Workbook(w =>
+        {
+            var sheet = w.AddWorksheet("Price List");
+            object?[][] rows = [["PRODUCT CODE", "PRICE"], .. formats.Select((_, i) => new object?[] { $"NW-0{i + 1}", 1250 })];
+            Fill(sheet, 1, rows);
+            for (var i = 0; i < formats.Length; i++)
+            {
+                sheet.Cell(i + 2, 2).Style.NumberFormat.Format = formats[i];
+            }
+        });
+
+        var result = ReadExcel(document, Profile(columns: PriceColumns, currency: "TRY"));
+
+        var errors = result.Errors.ToList();
+        Assert.Equal([2, 3, 4, 5, 8], errors.Select(e => e.Source!.Row!.Value));
+        Assert.All(errors, e => Assert.Equal(ProblemCodes.CurrencyMismatch, e.Code));
+        Assert.Contains("is formatted in EURO (EUR)", errors[0].Message, StringComparison.Ordinal);
+        Assert.Contains("is formatted in Dolar (", errors[2].Message, StringComparison.Ordinal);
+        Assert.Contains("minor unit", errors[4].Message, StringComparison.Ordinal);
+        Assert.Equal(1250m, result.Item("NW 05").Prices["List"]);
+        Assert.Equal(1250m, result.Item("NW 06").Prices["List"]);
+    }
+
+    [Fact]
+    public void A_word_shared_by_several_currencies_accepts_any_of_them()
+    {
+        var document = Workbook(w =>
+        {
+            var sheet = w.AddWorksheet("Price List");
+            Fill(sheet, 1, ["PRODUCT CODE", "PRICE"], ["NW-01", 1250]);
+            sheet.Cell("B2").Style.NumberFormat.Format = "#,##0.00 \"Dollars\"";
+        });
+
+        var canadian = ReadExcel(document, Profile(columns: PriceColumns, currency: "CAD"));
+
+        Assert.Empty(canadian.Errors);
+        Assert.Equal(1250m, canadian.Item("NW 01").Prices["List"]);
+    }
+
+    [Theory]
     [InlineData(0, "General", null, false)]
     [InlineData(2, "Fixed", 2, false)]
     [InlineData(4, "Fixed", 2, false)]

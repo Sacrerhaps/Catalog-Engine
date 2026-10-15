@@ -136,6 +136,29 @@ public class MoneyTests
     }
 
     [Theory]
+    [InlineData("$310$320", "'$'")]
+    [InlineData("₺310₺320", "'₺'")]
+    [InlineData("310TL320", "'TL'")]
+    [InlineData("1.250,00 € 1.300,00", "'€'")]
+    [InlineData("310 USD 320", "'USD'")]
+    public void A_currency_marker_between_two_numbers_does_not_join_them(string text, string marker)
+    {
+        // Read as one number, "$310$320" would be a price of 310,320.
+        Assert.False(Money.TryParse(text, DecimalStyle.Auto, spaceThousands: true, out var value, out var error));
+        Assert.Null(value);
+        Assert.Contains(marker, error, StringComparison.Ordinal);
+        Assert.Contains("between two numbers", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Text_after_a_dash_for_the_decimals_is_named_in_the_error()
+    {
+        Assert.False(Money.TryParse("1.250,-5", DecimalStyle.DecimalComma, out _, out var error));
+
+        Assert.Equal("'5' after the ',-' that ends a whole amount", error);
+    }
+
+    [Theory]
     [InlineData("1.25,-", DecimalStyle.Auto)]
     [InlineData("1.250,-", DecimalStyle.DecimalPoint)]
     [InlineData("1,250.-", DecimalStyle.DecimalComma)]

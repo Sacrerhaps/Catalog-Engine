@@ -33,29 +33,70 @@ internal enum NumberFormatKind
 /// <param name="Code">The format code, for messages.</param>
 /// <param name="Kind">How the value is displayed.</param>
 /// <param name="Decimals">Decimals shown by a <see cref="NumberFormatKind.Fixed"/> or percent format, else null.</param>
-/// <param name="Currency">The one ISO 4217 currency the format names, if any.</param>
 /// <param name="CurrencyProblem">Why the format's currency cannot be identified, if it cannot.</param>
 /// <param name="LocalCurrency">A built-in currency format whose symbol depends on the computer opening the file.</param>
 internal sealed record CellNumberFormat(
     string Code,
     NumberFormatKind Kind,
     int? Decimals,
-    string? Currency = null,
     string? CurrencyProblem = null,
     bool LocalCurrency = false)
 {
     public static CellNumberFormat General { get; } = new("General", NumberFormatKind.General, null);
 
+    /// <summary>
+    /// The ISO 4217 currencies the format can mean: one for a symbol, a code or an unambiguous word ("€", "USD",
+    /// "Euro"), several for a word that several currencies share ("Dollar"), none when the format names no currency.
+    /// </summary>
+    public IReadOnlySet<string> CurrencyCodes { get; init; } = FrozenSet<string>.Empty;
+
+    /// <summary>How the format names its currency ("€", "EURO", "Dolar"), for messages.</summary>
+    public string? CurrencyLabel { get; init; }
+
+    /// <summary>The one currency the format names, if it names exactly one.</summary>
+    public string? Currency => CurrencyCodes.Count == 1 ? CurrencyCodes.First() : null;
+
+    /// <summary>The currency for messages: "EUR", or the word with its codes ("EURO (EUR)", "Dolar (USD, CAD, ...)").</summary>
+    public string DescribeCurrency() =>
+        CurrencyLabel is { } label && IsWord(label)
+            ? $"{label} ({string.Join(", ", CurrencyCodes.Order(StringComparer.Ordinal))})"
+            : string.Join(", ", CurrencyCodes.Order(StringComparer.Ordinal));
+
+    private static bool IsWord(string label) => label.Length > 3 && label.All(char.IsLetter);
+
     // Built-in formats that are not locale-dependent, from ECMA-376 Part 1, 18.8.30.
     private static readonly FrozenDictionary<int, string> BuiltInCodes = new Dictionary<int, string>
     {
-        [0] = "General", [1] = "0", [2] = "0.00", [3] = "#,##0", [4] = "#,##0.00", [9] = "0%", [10] = "0.00%",
-        [11] = "0.00E+00", [12] = "# ?/?", [13] = "# ??/??", [14] = "mm-dd-yy", [15] = "d-mmm-yy", [16] = "d-mmm",
-        [17] = "mmm-yy", [18] = "h:mm AM/PM", [19] = "h:mm:ss AM/PM", [20] = "h:mm", [21] = "h:mm:ss",
-        [22] = "m/d/yy h:mm", [37] = "#,##0 ;(#,##0)", [38] = "#,##0 ;[Red](#,##0)", [39] = "#,##0.00;(#,##0.00)",
-        [40] = "#,##0.00;[Red](#,##0.00)", [41] = "_(* #,##0_);_(* \\(#,##0\\);_(* \"-\"_);_(@_)",
-        [43] = "_(* #,##0.00_);_(* \\(#,##0.00\\);_(* \"-\"??_);_(@_)", [45] = "mm:ss", [46] = "[h]:mm:ss",
-        [47] = "mmss.0", [48] = "##0.0E+0", [49] = "@",
+        [0] = "General",
+        [1] = "0",
+        [2] = "0.00",
+        [3] = "#,##0",
+        [4] = "#,##0.00",
+        [9] = "0%",
+        [10] = "0.00%",
+        [11] = "0.00E+00",
+        [12] = "# ?/?",
+        [13] = "# ??/??",
+        [14] = "mm-dd-yy",
+        [15] = "d-mmm-yy",
+        [16] = "d-mmm",
+        [17] = "mmm-yy",
+        [18] = "h:mm AM/PM",
+        [19] = "h:mm:ss AM/PM",
+        [20] = "h:mm",
+        [21] = "h:mm:ss",
+        [22] = "m/d/yy h:mm",
+        [37] = "#,##0 ;(#,##0)",
+        [38] = "#,##0 ;[Red](#,##0)",
+        [39] = "#,##0.00;(#,##0.00)",
+        [40] = "#,##0.00;[Red](#,##0.00)",
+        [41] = "_(* #,##0_);_(* \\(#,##0\\);_(* \"-\"_);_(@_)",
+        [43] = "_(* #,##0.00_);_(* \\(#,##0.00\\);_(* \"-\"??_);_(@_)",
+        [45] = "mm:ss",
+        [46] = "[h]:mm:ss",
+        [47] = "mmss.0",
+        [48] = "##0.0E+0",
+        [49] = "@",
     }.ToFrozenDictionary();
 
     // Common codes, in case the runtime has no culture data (invariant globalization mode).
@@ -63,6 +104,45 @@ internal sealed record CellNumberFormat(
         ["TRY", "USD", "EUR", "GBP", "RUB", "CHF", "JPY", "CNY", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "AED", "SAR", "CAD", "AUD"];
 
     private static readonly Lazy<FrozenSet<string>> IsoCurrencies = new(LoadIsoCurrencies);
+
+    private static readonly string[] Dollars = ["USD", "CAD", "AUD", "NZD", "HKD", "SGD", "TWD"];
+    private static readonly string[] Francs = ["CHF", "XOF", "XAF", "XPF"];
+    private static readonly string[] Pounds = ["GBP", "EGP", "LBP"];
+    private static readonly string[] Krone = ["SEK", "NOK", "DKK", "ISK"];
+    private static readonly string[] Dirhams = ["AED", "MAD"];
+    private static readonly string[] Riyals = ["SAR", "QAR", "OMR", "YER", "IRR"];
+    private static readonly string[] Rupees = ["INR", "PKR", "LKR", "NPR"];
+
+    /// <summary>
+    /// Currencies written out as words in a format's literal text (<c>#,##0.00 "EURO"</c>), keyed by the word folded like
+    /// a catalog key (upper case, no diacritics, Turkish ı as I). A word that several currencies share names all of them.
+    /// </summary>
+    private static readonly FrozenDictionary<string, FrozenSet<string>> CurrencyWords = new (string[] Words, string[] Codes)[]
+    {
+        (["LIRA", "LIRASI"], ["TRY"]),
+        (["EURO", "EUROS", "AVRO", "ЕВРО"], ["EUR"]),
+        (["DOLLAR", "DOLLARS", "DOLAR", "DOLARI", "ДОЛЛАР", "ДОЛЛАРА", "ДОЛЛАРОВ"], Dollars),
+        (["STERLING", "STERLIN", "STERLINI"], ["GBP"]),
+        (["POUND", "POUNDS"], Pounds),
+        (["RUBLE", "RUBLES", "ROUBLE", "ROUBLES", "RUBEL", "RUBL", "РУБ", "РУБЛЬ", "РУБЛЯ", "РУБЛЕИ"], ["RUB"]),
+        (["FRANC", "FRANCS", "FRANK", "FRANKEN"], Francs),
+        (["YEN"], ["JPY"]),
+        (["YUAN", "RENMINBI", "RMB"], ["CNY"]),
+        (["KRONA", "KRONOR", "KRONE", "KRONER", "KRON"], Krone),
+        (["KORUNA"], ["CZK"]),
+        (["ZLOTY", "ZŁOTY", "ZLOTE", "ZŁOTE", "ZLOTYCH", "ZŁOTYCH"], ["PLN"]),
+        (["FORINT"], ["HUF"]),
+        (["DIRHAM", "DIRHAMS"], Dirhams),
+        (["RIYAL", "RIYALS", "RIAL", "RIALS"], Riyals),
+        (["RUPEE", "RUPEES"], Rupees),
+    }.SelectMany(e => e.Words.Select(w => (Word: w, Codes: e.Codes.ToFrozenSet(StringComparer.Ordinal))))
+        .ToFrozenDictionary(e => e.Word, e => e.Codes, StringComparer.Ordinal);
+
+    /// <summary>Minor units: a format that shows them counts prices in cents, not in the currency itself.</summary>
+    private static readonly FrozenSet<string> MinorUnitWords = new[]
+    {
+        "KURUS", "CENT", "CENTS", "CENTIME", "CENTIMES", "PENCE", "PENNY", "KOPEK", "KOPEKS", "KOPECK", "KOPECKS", "КОП", "КОПЕЕК", "КОПЕИКА",
+    }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>A built-in format by id. Ids missing from the standard list are locale-dependent.</summary>
     public static CellNumberFormat FromBuiltIn(int id)
@@ -97,8 +177,19 @@ internal sealed record CellNumberFormat(
         // Kind and decimals come from the first (positive) section; a currency named in any section counts.
         var scans = SplitSections(code).Select(Scan).ToList();
         var first = scans[0];
-        var currencies = new SortedSet<string>(scans.SelectMany(s => s.Currencies), StringComparer.Ordinal);
+        var mentions = scans.SelectMany(s => s.Mentions).ToList();
         var unknown = new SortedSet<string>(scans.SelectMany(s => s.UnknownMarkers), StringComparer.Ordinal);
+        var minorUnits = new SortedSet<string>(scans.SelectMany(s => s.MinorUnits), StringComparer.Ordinal);
+
+        // Every mention must fit one currency: "$" and "Dollar" agree on USD, "€" and "Dolar" do not.
+        var codes = mentions.Count == 0
+            ? []
+            : mentions.Skip(1).Aggregate(new HashSet<string>(mentions[0].Codes, StringComparer.Ordinal), (common, m) =>
+            {
+                common.IntersectWith(m.Codes);
+                return common;
+            });
+        var names = new SortedSet<string>(mentions.Select(m => m.Codes.Count == 1 ? m.Codes.First() : m.Label), StringComparer.Ordinal);
 
         var kind = first switch
         {
@@ -113,17 +204,22 @@ internal sealed record CellNumberFormat(
         {
             problem = $"shows {string.Join(", ", unknown.Select(m => $"'{m}'"))}, which is not a known currency marker";
         }
-        else if (currencies.Count > 1)
+        else if (minorUnits.Count > 0)
         {
-            problem = currencies.Count == 2 ? $"shows both {currencies.Min} and {currencies.Max}" : $"shows {currencies.Count} currencies ({string.Join(", ", currencies)})";
+            problem = $"shows {string.Join(", ", minorUnits.Select(m => $"'{m}'"))}, a currency's minor unit, so the amounts are not in the currency itself";
+        }
+        else if (mentions.Count > 0 && codes.Count == 0)
+        {
+            problem = names.Count == 2 ? $"shows both {names.Min} and {names.Max}" : $"shows {names.Count} currencies ({string.Join(", ", names)})";
         }
 
-        return new CellNumberFormat(
-            code,
-            kind,
-            kind is NumberFormatKind.Fixed or NumberFormatKind.Percent ? first.Decimals : null,
-            problem is null && currencies.Count == 1 ? currencies.Min : null,
-            problem);
+        return new CellNumberFormat(code, kind, kind is NumberFormatKind.Fixed or NumberFormatKind.Percent ? first.Decimals : null, problem)
+        {
+            CurrencyCodes = problem is null ? codes.ToFrozenSet(StringComparer.Ordinal) : FrozenSet<string>.Empty,
+            CurrencyLabel = problem is null && mentions.Count > 0
+                ? (mentions.FirstOrDefault(m => m.Codes.SetEquals(codes)) ?? mentions[0]).Label
+                : null,
+        };
     }
 
     /// <summary>Splits a code into its sections (positive;negative;zero;text), ignoring ';' inside literals.</summary>
@@ -347,13 +443,16 @@ internal sealed record CellNumberFormat(
 
         public bool IsFraction { get; set; }
 
-        public SortedSet<string> Currencies { get; } = new(StringComparer.Ordinal);
+        public List<CurrencyMention> Mentions { get; } = [];
 
         public SortedSet<string> UnknownMarkers { get; } = new(StringComparer.Ordinal);
 
+        public SortedSet<string> MinorUnits { get; } = new(StringComparer.Ordinal);
+
         /// <summary>
-        /// Literal text: currency symbols and ISO codes count, other words ("adet", "+KDV") do not. A symbol that is
-        /// not a known currency is recorded, because the price it labels cannot be checked.
+        /// Literal text: currency symbols, ISO codes and currency words ("Euro", "Dolar", "Türk Lirası") count, other
+        /// words ("adet", "+KDV") do not. A symbol that is not a known currency is recorded, because the price it
+        /// labels cannot be checked, and so is a minor unit ("kuruş", "cents").
         /// </summary>
         public void AddLiteral(string text)
         {
@@ -402,14 +501,27 @@ internal sealed record CellNumberFormat(
 
         private void AddToken(string token, int? lcid, bool explicitCurrency)
         {
+            var label = token.Trim();
+            var word = CatalogKey.TryNormalize(label, out var folded) ? folded : label;
             if (TryResolve(token, lcid, out var currency))
             {
-                Currencies.Add(currency);
+                Mentions.Add(new CurrencyMention(label, FrozenSet.Create(StringComparer.Ordinal, currency)));
+            }
+            else if (CurrencyWords.TryGetValue(word, out var codes))
+            {
+                Mentions.Add(new CurrencyMention(label, codes));
+            }
+            else if (MinorUnitWords.Contains(word))
+            {
+                MinorUnits.Add(label);
             }
             else if (explicitCurrency || token.Any(c => CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.CurrencySymbol))
             {
-                UnknownMarkers.Add(token.Trim());
+                UnknownMarkers.Add(label);
             }
         }
     }
+
+    /// <summary>A currency named in a format: the text as written and the ISO codes it can mean.</summary>
+    private sealed record CurrencyMention(string Label, FrozenSet<string> Codes);
 }

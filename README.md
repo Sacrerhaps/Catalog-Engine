@@ -306,10 +306,11 @@ formula price and a footnote. Its profile:
   fields, so a code formatted `00000` keeps its leading zeros. Values convert to `decimal` with Excel's 15
   significant digits (`0.1 + 0.2` reads as `0.3`).
 - The number format of a price cell is checked. A currency it shows (`#,##0.00 [$€-407]`, `"₺"#,##0.00`,
-  `[$USD] #,##0.00`) must match the profile's `currency` (`currency-mismatch` error otherwise, as for CSV text); a
-  format with two currencies or an unknown symbol is an error too, and Excel's built-in currency formats, whose
-  symbol depends on the computer, are a `currency-unchecked` warning. Percent and date formats are `invalid-price`
-  errors.
+  `[$USD] #,##0.00`, or a word such as `#,##0.00 "EURO"`, `"Avro"`, `"Dolar"`, `"Türk Lirası"`) must match the
+  profile's `currency` (`currency-mismatch` error otherwise, as for CSV text). A word that several currencies share
+  ("Dollar", "Franc", "Krone") accepts any of them. A format with two currencies, an unknown symbol or a minor unit
+  (`"kuruş"`, `"cents"`) is an error too, and Excel's built-in currency formats, whose symbol depends on the
+  computer, are a `currency-unchecked` warning. Percent and date formats are `invalid-price` errors.
 - Prices are read as displayed: rounded to the decimals the format shows (a formula shown as `792.03` but stored as
   `792.033644859813` reads as `792.03`), or to the currency's minor unit in General format. Each read reports its
   roundings once as `price-rounded`: info when only digits nobody saw were dropped, a warning when the sheet showed
