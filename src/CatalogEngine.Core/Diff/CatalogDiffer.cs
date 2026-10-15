@@ -18,6 +18,7 @@ public static class CatalogDiffer
         var oldByKey = GroupByKey(oldSnapshot);
         var newByKey = GroupByKey(newSnapshot);
         var keys = oldByKey.Keys.Union(newByKey.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal);
+        var renames = LikelyRenames(oldByKey, newByKey);
 
         var changes = new List<Change>();
         var unchanged = 0;
@@ -33,11 +34,13 @@ public static class CatalogDiffer
             }
             else if (before.Count == 0)
             {
-                changes.Add(Change.Added(after[0], FlagsForNewItem(after[0])));
+                var rename = renames.GetValueOrDefault(key);
+                changes.Add(Change.Added(after[0], FlagsForNewItem(after[0]) | RenameFlag(rename), RenameNote(rename, "removed")));
             }
             else if (after.Count == 0)
             {
-                changes.Add(Change.Removed(before[0]));
+                var rename = renames.GetValueOrDefault(key);
+                changes.Add(Change.Removed(before[0], RenameFlag(rename), RenameNote(rename, "added")));
             }
             else
             {
@@ -96,6 +99,50 @@ public static class CatalogDiffer
         }
 
         return changes;
+    }
+
+    /// <summary>
+    /// Pairs keys that exist on one side only and are equal once separators are removed ("NW01" and "NW 01"). Keys
+    /// stay strict, because folding separators could merge two real products; the pair is flagged for review instead.
+    /// Maps each paired key to the items on the other side.
+    /// </summary>
+    private static Dictionary<string, List<CatalogItem>> LikelyRenames(
+        Dictionary<string, List<CatalogItem>> oldByKey,
+        Dictionary<string, List<CatalogItem>> newByKey)
+    {
+        static string Compact(string key) => key.Replace(" ", string.Empty, StringComparison.Ordinal);
+
+        var removed = oldByKey
+            .Where(p => p.Value.Count == 1 && !newByKey.ContainsKey(p.Key))
+            .ToLookup(p => Compact(p.Key), p => p.Value[0], StringComparer.Ordinal);
+
+        var pairs = new Dictionary<string, List<CatalogItem>>(StringComparer.Ordinal);
+        foreach (var (key, items) in newByKey.Where(p => p.Value.Count == 1 && !oldByKey.ContainsKey(p.Key)))
+        {
+            foreach (var counterpart in removed[Compact(key)])
+            {
+                pairs.TryAdd(key, []);
+                pairs[key].Add(counterpart);
+                pairs.TryAdd(counterpart.Key, []);
+                pairs[counterpart.Key].Add(items[0]);
+            }
+        }
+
+        return pairs;
+    }
+
+    private static ChangeFlags RenameFlag(List<CatalogItem>? counterparts) =>
+        counterparts is null ? ChangeFlags.None : ChangeFlags.LikelyRename;
+
+    private static string? RenameNote(List<CatalogItem>? counterparts, string otherSide)
+    {
+        if (counterparts is null)
+        {
+            return null;
+        }
+
+        var codes = string.Join(", ", counterparts.Select(i => $"'{i.Code}'").Order(StringComparer.Ordinal));
+        return $"Differs from the {otherSide} {codes} only in separators: probably the same product with a reformatted code. Review both changes together; applying only one leaves a duplicate or deletes the product.";
     }
 
     private static ChangeFlags FlagsForNewItem(CatalogItem item)

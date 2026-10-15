@@ -193,7 +193,7 @@ internal sealed class PdfLineInterpreter
         foreach (var (group, point) in _profile.Row.Prices)
         {
             var text = values.GetValueOrDefault(group);
-            if (!Money.TryParse(text, _profile.DecimalStyle, out var money, out var error))
+            if (!Money.TryParse(text, _profile.DecimalStyle, _profile.SpaceThousands, out var money, out var error))
             {
                 problems.Add(Problem.Error(ProblemCodes.InvalidPrice, $"'{text}' in group '{group}' is not a price: {error}.", source: source));
                 continue;

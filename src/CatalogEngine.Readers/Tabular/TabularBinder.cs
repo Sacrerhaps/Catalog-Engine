@@ -26,13 +26,17 @@ internal sealed class TabularBinder
     private readonly IReadOnlyList<BoundColumn> _texts;
     private readonly IReadOnlyList<(string Pattern, Regex Regex)> _skip;
     private readonly string _currency;
+    private readonly IReadOnlyList<string> _headers;
+    private readonly int _namedWidth;
     private int _itemCount;
 
-    private TabularBinder(TabularProfile profile, string fileName, int headerRow, IReadOnlyList<BoundColumn> columns, CatalogSnapshotBuilder builder)
+    private TabularBinder(TabularProfile profile, string fileName, int headerRow, IReadOnlyList<string> headers, IReadOnlyList<BoundColumn> columns, CatalogSnapshotBuilder builder)
     {
         _profile = profile;
         _fileName = fileName;
         _headerRow = headerRow;
+        _headers = headers;
+        _namedWidth = headers.Select((text, index) => string.IsNullOrWhiteSpace(text) ? 0 : index + 1).DefaultIfEmpty(0).Max();
         _builder = builder;
         _columns = columns;
         _code = columns.Single(c => c.Field == ItemField.Code);
@@ -78,7 +82,7 @@ internal sealed class TabularBinder
             builder.AddProblem(Problem.Error(ProblemCodes.LayoutMismatch, message, source: source));
         }
 
-        return complete ? new TabularBinder(profile, fileName, headerRow, columns, builder) : null;
+        return complete ? new TabularBinder(profile, fileName, headerRow, headers, columns, builder) : null;
     }
 
     /// <summary>The profile as a validated tabular profile, or a <see cref="ProfileException"/> explaining why not.</summary>
@@ -162,6 +166,12 @@ internal sealed class TabularBinder
             return;
         }
 
+        if (FieldCountProblem(row, source) is { } misaligned)
+        {
+            _builder.AddProblem(misaligned);
+            return;
+        }
+
         var code = TextTransforms.Apply(_profile, ItemField.Code, rawCode);
         if (!CatalogKey.TryNormalize(code, out var key))
         {
@@ -212,6 +222,35 @@ internal sealed class TabularBinder
                 $"No items were read below header row {_headerRow}. An empty price list would remove every product from the target; check sheet, headerRow and skip rules.",
                 source: new SourceRef(_fileName, Row: _headerRow)));
         }
+    }
+
+    /// <summary>
+    /// A row must have as many fields as the header. Only delimited text can differ (a workbook row always spans the
+    /// header): one field too many is usually a delimiter inside an unquoted value ("1,250.00"), one too few a
+    /// missing field, and both shift every column after the fault, so the row's values cannot be trusted. Empty
+    /// trailing fields and header columns without a title are allowed, since they hold no data.
+    /// </summary>
+    private Problem? FieldCountProblem(TabularRow row, SourceRef source)
+    {
+        var count = row.Cells.Count;
+        var extra = count > _headers.Count && row.Cells.Skip(_headers.Count).Any(c => !c.IsBlank);
+        var missing = count < _namedWidth;
+        if (!extra && !missing)
+        {
+            return null;
+        }
+
+        var lastFilled = row.Cells.Select((cell, index) => cell.IsBlank ? 0 : index + 1).Max();
+        var shown = extra ? lastFilled : count;
+        var detail = extra
+            ? $"values past the last column ('{_headers[_namedWidth - 1]}'), as when a delimiter inside an unquoted value such as \"1,250.00\" splits it"
+            : $"the row ends before column {HeaderText.ColumnName(count)} '{_headers[count]}', as when a field is missing";
+        var key = CatalogKey.TryNormalize(TextTransforms.Apply(_profile, ItemField.Code, row[_code.Index].Text.Trim()), out var k) ? k : null;
+        return Problem.Error(
+            TabularProblemCodes.FieldCount,
+            $"Row {row.Number} has {shown} fields but header row {_headerRow} has {(extra ? _headers.Count : _namedWidth)}: {detail}. Every column after the fault would be shifted, so the row was not read; quote the value or fix the row.",
+            key,
+            source);
     }
 
     private Dictionary<string, decimal> ReadPrices(TabularRow row, string key, SourceRef source, out int problems)
@@ -265,7 +304,7 @@ internal sealed class TabularBinder
             return number;
         }
 
-        if (!Money.TryParse(cell.Text, _profile.DecimalStyle, out var money, out var reason))
+        if (!Money.TryParse(cell.Text, _profile.DecimalStyle, _profile.SpaceThousands, out var money, out var reason))
         {
             error = (ProblemCodes.InvalidPrice, $"is not a price ({reason})");
             return null;

@@ -136,6 +136,7 @@ Exit codes: `0` success, `1` usage error, `2` refused or failed (conflicts, read
 | `PriceJump` | A price moves by more than `--price-jump` percent (default 15) in either direction. | Review hint; held by the CLI unless selected. |
 | `PriceMissing` | A price point disappears, or an added item has no price. | Review hint; held by the CLI unless selected. |
 | `SuspiciousZero` | A new price is 0. | Review hint; held by the CLI unless selected. |
+| `LikelyRename` | An added and a removed key differ only in separators (`NW01` / `NW-01`). Both changes are flagged. | Review hint; held by the CLI unless selected. Apply both to replace the item, or neither. |
 | `KeyCollision` | A key occurs more than once in either snapshot. | **Blocks** the change; fix the source or profile and diff again. |
 
 ## Using the library
@@ -186,6 +187,7 @@ and [`docs/profiles/pdf.example.json`](docs/profiles/pdf.example.json).
 | `name` | string | required | Recorded in snapshots and reports. |
 | `currency` | ISO 4217 | required | Currency of prices without their own marker. |
 | `decimalStyle` | `auto` \| `decimalComma` \| `decimalPoint` | `auto` | How to read `1.234` / `1,234`. |
+| `spaceThousands` | bool | `false` | Plain spaces group thousands (`1 250,00`). No-break spaces always do; either way a space-grouped price needs a decimal part, so `310 320` is never one number. |
 | `culture` | culture name | invariant | Used by `uppercase` / `lowercase` (e.g. `tr-TR`). |
 | `skip` | regex[] | `[]` | Rows whose raw code matches are skipped. |
 | `defaults` | { field: text } | `{}` | Stamped on every item, e.g. `{ "attr:Brand": "Northwind Seating" }`. |
@@ -288,7 +290,8 @@ formula price and a footnote. Its profile:
 - `skip` rules match the code cell's text (trimmed, before transforms); matching rows are reported as `skipped`.
 - Transforms apply to the code and every text field. `defaults` fill fields that a row leaves empty, and transforms
   apply to them too.
-- Prices are parsed with the profile's `decimalStyle` (`"₺22.001,50"`, `"$1,250.00"`, `"1.250,-"`). An empty cell
+- Prices are parsed with the profile's `decimalStyle` (`"₺22.001,50"`, `"$1,250.00"`, `"1.250,-"`). A plain space
+  inside a price is an error unless the profile sets `spaceThousands`. An empty cell
   or `-` means "no price"; a row with no price at all is still an item (the diff flags it) plus a `no-prices`
   warning. A currency marker that contradicts the profile's `currency` is an error.
 - The `SourceRef` of each item holds the row number and the row's text (cells joined with ` | ` for workbooks, the
@@ -317,6 +320,10 @@ formula price and a footnote. Its profile:
 - Row numbers count every line, blank ones included, so they match the row numbers Excel shows for the same file. A
   quoted field may span lines. A stray quote inside a field (`12" wide`) is a `malformed-field` warning; a quote
   that is never closed is a `malformed-field` error, because the lines after it were swallowed into one field.
+- Every row must have as many fields as the header row. A row with more (an unquoted `1,250.00` in a comma-separated
+  file) or fewer fields is a `field-count` error and is not read, because every column after the fault is shifted.
+  Empty trailing fields and header columns without a title do not count. Rows matched by a `skip` rule are skipped
+  before the check.
 
 ### What the tabular readers report
 
@@ -328,6 +335,7 @@ formula price and a footnote. Its profile:
 | `duplicate-key` | error | Two rows with the same normalized code; both rows stay in the snapshot. |
 | `missing-code` | error / warning | The code cell is an error value (error), or a row has a price but no code (warning). |
 | `malformed-field` | error / warning | A CSV quote that is never closed (error) or a stray quote (warning). |
+| `field-count` | error | A CSV row with more or fewer fields than the header; the row is not read. |
 | `no-prices` | warning | A row with a code but no price in any price column. |
 | `cell-error`, `formula-calculated` | warning | An error value in a text column; formulas the reader had to calculate. |
 | `skipped`, `encoding-fallback` | info | A `skip` rule matched; a CSV file was decoded as windows-1254. |
@@ -464,8 +472,10 @@ are exceptions (`read` exits with 2) rather than problems.
 The reasoning is in [docs/DESIGN.md](docs/DESIGN.md). In short:
 
 - **Immutable records** for items, snapshots, changes and journal entries; a snapshot is evidence.
-- **Keys are normalized, codes are not**: `NW-01`, `nw 01` and `NW  01` share the key `NW 01`; the printed code
-  is kept verbatim, and a pure formatting change shows up as a `code` change.
+- **Keys are normalized, codes are not**: `NW-01`, `nw 01`, `NW  01` and `ＮＷ-０１` share the key `NW 01`
+  (invisible characters such as zero-width spaces are dropped); the printed code is kept verbatim, and a pure
+  formatting change shows up as a `code` change. `NW01` stays a different key, and the diff flags such a pair as
+  `LikelyRename`.
 - **`decimal`, never `double`**, with strict thousands-group validation, because a mis-read column usually shows
   up as a malformed number.
 - **Deterministic diff ids** (hash of key, field, old and new value) so a selection survives a re-run and an

@@ -17,4 +17,10 @@ public static class TabularProblemCodes
     /// (the following lines were swallowed into one field).
     /// </summary>
     public const string MalformedField = "malformed-field";
+
+    /// <summary>
+    /// A CSV row has more fields than the header (a delimiter inside an unquoted value) or fewer (a missing field).
+    /// Either way the columns after the fault are shifted, so the row is not read.
+    /// </summary>
+    public const string FieldCount = "field-count";
 }

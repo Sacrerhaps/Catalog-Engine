@@ -154,10 +154,13 @@ public class CsvReaderTests
 
         var result = ReadCsv(Csv(text), Profile(columns: PriceColumns));
 
-        var error = Assert.Single(result.Errors);
-        Assert.Equal((TabularProblemCodes.MalformedField, 2), (error.Code, error.Source!.Row!.Value));
+        var error = result.ProblemWith(TabularProblemCodes.MalformedField);
+        Assert.Equal((ProblemSeverity.Error, 2), (error.Severity, error.Source!.Row!.Value));
         Assert.Contains("is never closed", error.Message, StringComparison.Ordinal);
-        Assert.Equal("NW 01", Assert.Single(result.Snapshot.Items).Key);
+
+        // The swallowed row is short of its price column, so it is not read either.
+        Assert.Equal(2, result.ProblemWith(TabularProblemCodes.FieldCount).Source!.Row);
+        Assert.Empty(result.Snapshot.Items);
     }
 
     [Fact]
@@ -175,12 +178,71 @@ public class CsvReaderTests
         Assert.Contains("No items were read", Assert.Single(headerOnly.Errors).Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void Short_rows_read_missing_cells_as_empty()
-    {
-        var result = ReadCsv(Csv("PRODUCT CODE;DESCRIPTION;PRICE (USD)\nNW-01;Aria\n"), Profile(columns: PriceColumns));
+    private const string ColorColumns = """{ "code": "CODE", "name": "NAME", "prices": { "List": "PRICE" }, "attributes": { "Color": "COLOR" } }""";
 
-        Assert.Equal(ProblemCodes.NoPrices, Assert.Single(result.Problems).Code);
-        Assert.Equal("Aria", result.Item("NW 01").Name);
+    [Fact]
+    public void A_row_with_more_fields_than_the_header_is_an_error_and_not_read()
+    {
+        // An unquoted "1,250.00" splits into two fields and shifts every column after it.
+        var text = "CODE,NAME,PRICE,COLOR\nA-1,Desk,1,250.00,Black\nA-2,Chair,310.00,Grey\n";
+
+        var result = ReadCsv(Csv(text), Profile(columns: ColorColumns));
+
+        var error = Assert.Single(result.Errors);
+        Assert.Equal((TabularProblemCodes.FieldCount, 2, "A 1"), (error.Code, error.Source!.Row!.Value, error.Key));
+        Assert.Contains("5 fields", error.Message, StringComparison.Ordinal);
+        Assert.Contains("header row 1 has 4", error.Message, StringComparison.Ordinal);
+        Assert.Equal("A-1,Desk,1,250.00,Black", error.Source.RawText);
+        Assert.Equal("A 2", Assert.Single(result.Snapshot.Items).Key);
+    }
+
+    [Fact]
+    public void A_row_with_fewer_fields_than_the_header_is_an_error_and_not_read()
+    {
+        // A field missing in the middle shifts the columns after it to the left; the reader cannot tell where.
+        var text = "CODE;NAME;COLOR;PRICE\nA-1;Desk;250,00\nA-2;Chair;Grey;310,00\n";
+
+        var result = ReadCsv(Csv(text), Profile(columns: ColorColumns));
+
+        var error = Assert.Single(result.Errors);
+        Assert.Equal((TabularProblemCodes.FieldCount, 2), (error.Code, error.Source!.Row!.Value));
+        Assert.Contains("3 fields", error.Message, StringComparison.Ordinal);
+        Assert.Equal("A 2", Assert.Single(result.Snapshot.Items).Key);
+    }
+
+    [Fact]
+    public void Trailing_empty_fields_and_unnamed_trailing_header_columns_do_not_count()
+    {
+        var text = "CODE;NAME;PRICE;COLOR;\nA-1;Desk;250,00;Black;;\nA-2;Chair;310,00;Grey\n;;;;;;\n";
+
+        var result = ReadCsv(Csv(text), Profile(columns: ColorColumns));
+
+        Assert.Empty(result.Problems);
+        Assert.Equal(["A 1", "A 2"], result.Snapshot.Items.Select(i => i.Key));
+    }
+
+    [Fact]
+    public void Skipped_rows_are_not_checked_for_their_field_count()
+    {
+        var text = "CODE;NAME;PRICE;COLOR\nA-1;Desk;250,00;Black\n* Prices exclude VAT; delivery; assembly; packaging; and insurance\n";
+
+        var result = ReadCsv(Csv(text), Profile("\"skip\": [ \"^\\\\*\" ],", ColorColumns));
+
+        Assert.Equal(ProblemCodes.Skipped, Assert.Single(result.Problems).Code);
+        Assert.Equal("A 1", Assert.Single(result.Snapshot.Items).Key);
+    }
+
+    [Fact]
+    public void Plain_spaces_in_prices_need_the_profile_opt_in_and_never_join_two_numbers()
+    {
+        var text = "PRODUCT CODE;DESCRIPTION;PRICE (USD)\nNW-01;Aria;1 250,00\nNW-02;Bora;310 320\n";
+
+        var strict = ReadCsv(Csv(text), Profile(columns: PriceColumns));
+        Assert.Equal([2, 3], strict.Errors.Where(e => e.Code == ProblemCodes.InvalidPrice).Select(e => e.Source!.Row!.Value));
+        Assert.Contains("spaceThousands", strict.Errors.First().Message, StringComparison.Ordinal);
+
+        var optedIn = ReadCsv(Csv(text), Profile("\"spaceThousands\": true,", PriceColumns));
+        Assert.Equal(1250m, optedIn.Item("NW 01").Prices["List"]);
+        Assert.Equal(3, Assert.Single(optedIn.Errors, e => e.Code == ProblemCodes.InvalidPrice).Source!.Row);
     }
 }

@@ -31,6 +31,12 @@ public abstract record CatalogProfile
 
     public DecimalStyle DecimalStyle { get; init; } = DecimalStyle.Auto;
 
+    /// <summary>
+    /// Plain spaces group thousands in prices ("1 250,00"). Off by default: in extracted text a space usually separates
+    /// two numbers ("310 320"). No-break spaces always group, and a space-grouped amount always needs a decimal part.
+    /// </summary>
+    public bool SpaceThousands { get; init; }
+
     /// <summary>Culture for case transforms (e.g. "tr-TR" so "i" upper-cases to "İ"); invariant when omitted.</summary>
     public string? Culture { get; init; }
 

@@ -35,6 +35,12 @@ public enum ChangeFlags
 
     /// <summary>The key is ambiguous (duplicated in a snapshot). The change cannot be applied until resolved.</summary>
     KeyCollision = 8,
+
+    /// <summary>
+    /// An added and a removed item whose keys differ only in separators ("NW01" and "NW 01"): probably one product
+    /// whose code was reformatted. Keys stay strict, so applying both would replace the item; review them together.
+    /// </summary>
+    LikelyRename = 16,
 }
 
 /// <summary>

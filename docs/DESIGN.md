@@ -51,14 +51,22 @@ stored so snapshots can be shared without leaking a workstation's layout.
 
 ## Normalization
 
-**Keys.** `CatalogKey.Normalize` upper-cases with the invariant culture, removes diacritics through canonical
-decomposition (which also folds Turkish `Ş Ğ Ü Ö Ç İ`), maps dotless `ı` explicitly, and collapses runs of
-spaces and hyphen-like characters into one space. Culture-sensitive upper-casing is avoided on purpose: on a
-Turkish machine `"i".ToUpper()` is `"İ"`, which would make keys depend on where the import ran. Dots, slashes and
-digits are kept, because they usually distinguish products.
+**Keys.** `CatalogKey.Normalize` upper-cases with the invariant culture, removes diacritics through compatibility
+decomposition (NFKD, which also folds Turkish `Ş Ğ Ü Ö Ç İ` and full-width forms such as `ＮＷ-０１`), drops format
+characters nobody sees (zero-width space and joiners, soft hyphen, byte order mark, bidirectional controls), maps
+dotless `ı` explicitly, and collapses runs of spaces and hyphen-like characters into one space. Culture-sensitive
+upper-casing is avoided on purpose: on a Turkish machine `"i".ToUpper()` is `"İ"`, which would make keys depend on
+where the import ran. Dots, slashes and digits are kept, because they usually distinguish products. Text that
+`string.Normalize` refuses (a lone surrogate, U+FFFE) becomes U+FFFD in the key instead of aborting the read.
 
 The printed `Code` is stored verbatim next to the key. A pure formatting change ("NW-01" → "NW 01") is therefore
 reported as a `code` field change rather than as a removal plus an addition.
+
+Separators stay significant: `NW01` and `NW 01` are different keys, because folding them could merge two real
+products. When one appears only in the old snapshot and the other only in the new one, the differ flags both the
+removal and the addition `LikelyRename` (a review hint, held by the CLI) instead of guessing. Folding has a cost in
+the other direction too: `ŞK-10` and `SK-10` share the key `SK 10`, and two such rows in one list are reported as
+a duplicate key and blocked like any other collision.
 
 **Money.** `Money` parses into `decimal` only. Separator rules: when both `.` and `,` occur, the last one is the
 decimal separator; a single separator followed by exactly three digits is a thousands separator (price lists
@@ -67,6 +75,13 @@ separator. Profiles can pin `decimalComma` or `decimalPoint` when a list is ambi
 validated (`22.0011,00` is rejected): a malformed group is the typical symptom of a mis-read PDF column, and
 rejecting it turns a wrong price into a visible problem. Empty cells and dashes mean "no price", which is
 different from zero.
+
+Spaces need more care, because "310 320" is far more often two prices that ran together than one price. A space
+groups thousands only when it is a no-break space (U+00A0, U+202F, which number formatting inserts on purpose) or
+the profile sets `spaceThousands`, and then only in valid three-digit groups of an amount with a decimal part
+(`1 250,00`, `1 250,-`). Without a decimal part, space-separated digits are rejected even with the opt-in. The
+whole-amount form `1.250,-` is checked the same way: the dash must follow the decimal separator and what precedes it
+must be a valid whole amount, so `1.25,-` is rejected rather than read as 1.25.
 
 ## Duplicates are errors
 
@@ -96,7 +111,8 @@ provenance). Consequences:
 - 64 bits make accidental collisions within one change set practically impossible.
 
 **Flags** are review hints, not policy: `PriceJump` (strictly above the threshold, either direction),
-`PriceMissing`, `SuspiciousZero`, and the blocking `KeyCollision`. The library applies whatever ids it is given;
+`PriceMissing`, `SuspiciousZero`, `LikelyRename` (an added and a removed key that differ only in separators), and
+the blocking `KeyCollision`. The library applies whatever ids it is given;
 the CLI holds flagged changes back unless they are selected explicitly, because the CLI has no review screen.
 
 ## Apply and the journal
@@ -158,6 +174,8 @@ five, and a title merged across the sheet does not leak into price columns.
 splits the header row into the most of the profile's column names; counting separators would be fooled by
 `1.450,00` prices and commas in descriptions. Encoding follows a fixed order (byte order mark, profile, valid
 UTF-8, then windows-1254) and the fallback is reported. Row numbers count blank lines so they match what Excel shows.
+A row whose field count differs from the header's is an error and is not read: an unquoted `1,250.00` in a
+comma-separated file shifts every later column by one, and the shifted row would otherwise look complete.
 
 **An empty read is an error.** As with PDFs, a sheet that yields no items would diff as "every product removed".
 
@@ -216,7 +234,8 @@ rebuilt lines of the committed file with freshly generated ones instead of bytes
 
 ## Out of scope for v1
 
-- Fuzzy matching of renamed codes. A renamed product shows up as one removal and one addition, both reviewable.
+- Fuzzy matching of renamed codes. A renamed product shows up as one removal and one addition, both reviewable;
+  only the separator-only case (`NW01` → `NW-01`) is paired, as `LikelyRename`.
 - Currency conversion. A currency change is reported as a field change; deltas are computed per stored value.
 - Multi-file snapshots and merging several price lists into one target catalog.
 - OCR. Scanned PDFs without a text layer have to be converted before they can be read.
