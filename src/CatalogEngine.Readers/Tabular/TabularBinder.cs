@@ -28,6 +28,8 @@ internal sealed class TabularBinder
     private readonly string _currency;
     private readonly IReadOnlyList<string> _headers;
     private readonly int _namedWidth;
+    private readonly List<Rounding> _roundings = [];
+    private readonly List<string> _uncheckedCurrencyCells = [];
     private int _itemCount;
 
     private TabularBinder(TabularProfile profile, string fileName, int headerRow, IReadOnlyList<string> headers, IReadOnlyList<BoundColumn> columns, CatalogSnapshotBuilder builder)
@@ -212,9 +214,33 @@ internal sealed class TabularBinder
         _itemCount++;
     }
 
-    /// <summary>Call after the last row. An empty result is an error: diffed, it would remove every product.</summary>
+    /// <summary>
+    /// Call after the last row. An empty result is an error: diffed, it would remove every product. Rounded prices and
+    /// unchecked currencies are reported once for the whole read, with examples.
+    /// </summary>
     public void Complete()
     {
+        const int MaxExamples = 5;
+        if (_roundings.Count > 0)
+        {
+            // Roundings that changed the price on screen first: they are the examples worth a look.
+            var visible = _roundings.Any(r => r.ChangedShownPrice);
+            var examples = string.Join(", ", _roundings.OrderByDescending(r => r.ChangedShownPrice).Take(MaxExamples).Select(r => r.ToString()));
+            var message = $"{_roundings.Count} price cell(s) stored more decimals than their number format shows (in General format: than {_currency} has) and were read as rounded (e.g. {examples}).";
+            _builder.AddProblem(visible
+                ? Problem.Warning(TabularProblemCodes.PriceRounded, message + $" For some of them the sheet shows a different price: a format that hides cents, or General format showing more decimals than {_currency} has. Check that the price read is the real one.", source: new SourceRef(_fileName))
+                : Problem.Info(TabularProblemCodes.PriceRounded, message, source: new SourceRef(_fileName)));
+        }
+
+        if (_uncheckedCurrencyCells.Count > 0)
+        {
+            var cells = string.Join(", ", _uncheckedCurrencyCells.Take(MaxExamples)) + (_uncheckedCurrencyCells.Count > MaxExamples ? ", ..." : string.Empty);
+            _builder.AddProblem(Problem.Warning(
+                TabularProblemCodes.CurrencyUnchecked,
+                $"{_uncheckedCurrencyCells.Count} price cell(s) use a built-in currency format, whose symbol depends on the computer that opens the file, so their currency could not be checked against the profile's {_currency} ({cells}). Give them a format with an explicit currency to have it checked.",
+                source: new SourceRef(_fileName)));
+        }
+
         if (_itemCount == 0)
         {
             _builder.AddProblem(Problem.Error(
@@ -265,7 +291,7 @@ internal sealed class TabularBinder
                 continue;
             }
 
-            var amount = ParsePrice(cell, out var error);
+            var amount = ParsePrice(cell, $"{HeaderText.ColumnName(column.Index)}{row.Number}", out var error);
             if (error is not null)
             {
                 problems++;
@@ -284,12 +310,18 @@ internal sealed class TabularBinder
         return prices;
     }
 
-    private decimal? ParsePrice(TabularCell cell, out (string Code, string Reason)? error)
+    private decimal? ParsePrice(TabularCell cell, string address, out (string Code, string Reason)? error)
     {
         error = null;
         if (cell.IsError)
         {
             error = (ProblemCodes.InvalidPrice, "is a spreadsheet error, not a price");
+            return null;
+        }
+
+        if (cell.Format is { } format && FormatError(format) is { } formatError)
+        {
+            error = formatError;
             return null;
         }
 
@@ -301,7 +333,12 @@ internal sealed class TabularBinder
                 return null;
             }
 
-            return number;
+            if (cell.Format is { LocalCurrency: true })
+            {
+                _uncheckedCurrencyCells.Add(address);
+            }
+
+            return RoundAsDisplayed(number, cell.Format, address);
         }
 
         if (!Money.TryParse(cell.Text, _profile.DecimalStyle, _profile.SpaceThousands, out var money, out var reason))
@@ -318,6 +355,41 @@ internal sealed class TabularBinder
 
         // Null means an explicit "no price" such as "-", which is not the same as zero.
         return money?.Amount;
+    }
+
+    /// <summary>
+    /// What a spreadsheet number format rules out: percentages and dates are not prices, and a currency other than
+    /// the profile's (or one that cannot be identified) must not be published as the profile's currency.
+    /// </summary>
+    private (string Code, string Reason)? FormatError(CellNumberFormat format) => format switch
+    {
+        { Kind: NumberFormatKind.Percent } => (ProblemCodes.InvalidPrice, $"is formatted as a percentage ('{format.Code}'), not a price"),
+        { Kind: NumberFormatKind.DateTime } => (ProblemCodes.InvalidPrice, $"is formatted as a date or time ('{format.Code}'), not a price"),
+        { CurrencyProblem: { } problem } => (ProblemCodes.CurrencyMismatch, $"has a number format that {problem} ('{format.Code}'), so its currency cannot be checked against the profile's {_currency}"),
+        { Currency: { } currency } when currency != _currency => (ProblemCodes.CurrencyMismatch, $"is formatted in {currency} ('{format.Code}'), but the profile reads {_currency}"),
+        _ => null,
+    };
+
+    /// <summary>
+    /// A stored number can carry more precision than anyone saw: a formula result shown as 792.03 is stored as
+    /// 792.033644859813. The price is what the cell displays, so it is rounded to the format's decimals, or to the
+    /// currency's minor unit when the format does not fix them (General), since no price list charges fractions of a
+    /// cent. Every rounding is reported in <see cref="Complete"/>.
+    /// </summary>
+    private decimal RoundAsDisplayed(decimal number, CellNumberFormat? format, string address)
+    {
+        var minorUnits = Money.MinorUnits(_currency);
+        var shown = format?.Decimals;
+        var rounded = Math.Round(number, Math.Min(shown ?? minorUnits, 28), MidpointRounding.AwayFromZero);
+        if (rounded != number)
+        {
+            // Rounding to the shown decimals only drops what nobody saw, unless the format hides cents. General
+            // shows the extra decimals, so rounding there always changes the price on screen.
+            var changedShownPrice = shown is null || Math.Round(number, minorUnits, MidpointRounding.AwayFromZero) != rounded;
+            _roundings.Add(new Rounding(address, number, rounded, changedShownPrice));
+        }
+
+        return rounded;
     }
 
     /// <summary>
@@ -391,6 +463,12 @@ internal sealed class TabularBinder
 
         var shown = string.Join(", ", found.Take(MaxHeadersInMessage));
         return found.Count > MaxHeadersInMessage ? $"{shown} and {found.Count - MaxHeadersInMessage} more" : shown;
+    }
+
+    /// <summary>A rounded price; <c>ChangedShownPrice</c> when the sheet displayed something else than what was read.</summary>
+    private sealed record Rounding(string Address, decimal Stored, decimal Read, bool ChangedShownPrice)
+    {
+        public override string ToString() => $"{Address} {Money.ToCanonicalString(Stored)} → {Money.ToCanonicalString(Read)}";
     }
 
     private sealed record BoundColumn(string Field, string Header, int Index)

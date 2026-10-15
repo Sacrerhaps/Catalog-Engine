@@ -165,10 +165,19 @@ workbook and its CSV export therefore follow the same rules, and a test reads bo
 compared with the same folding rules as keys. A missing or ambiguous column stops the read with the headers that
 were found: a partial map would produce items that look complete but silently lack a field.
 
-**Store what the supplier stored.** Prices come from the cell's stored number (the saved formula result), never its
-formatted text, while codes and text fields keep their displayed text, so a code formatted `00000` keeps its leading
-zeros. A merged range belongs to its first column and repeats down it: a series merged over five rows labels all
-five, and a title merged across the sheet does not leak into price columns.
+**Store what the supplier stored, read it as the supplier saw it.** Prices come from the cell's stored number (the
+saved formula result), never its formatted text, while codes and text fields keep their displayed text, so a code
+formatted `00000` keeps its leading zeros. A merged range belongs to its first column and repeats down it: a series
+merged over five rows labels all five, and a title merged across the sheet does not leak into price columns.
+
+The stored number is not the whole story, though: the number format holds the currency and the precision the
+supplier saw. So the format is parsed too. A currency it names (`[$€-407]`, `"₺"`, `[$USD]`) must match the
+profile's, exactly as a marker in CSV text must; a format naming two currencies or an unknown symbol is an error,
+and a built-in currency format (whose symbol depends on the computer opening the file) is a warning. Percent and
+date formats are never prices. The stored value is rounded to the decimals the format shows, so a formula shown as
+`792.03` is not published as `792.033644859813`; General cells round to the currency's minor unit. Each read
+reports its roundings once, as a warning when the price on screen differs from the price read (a format that hides
+cents, or General showing extra decimals).
 
 **Detection by meaning, not by counting.** Without a profile `delimiter`, the CSV reader picks the separator that
 splits the header row into the most of the profile's column names; counting separators would be fooled by

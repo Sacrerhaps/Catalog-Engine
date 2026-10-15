@@ -305,6 +305,15 @@ formula price and a footnote. Its profile:
 - Numbers keep their stored value for prices, never the formatted text, and their displayed text for codes and text
   fields, so a code formatted `00000` keeps its leading zeros. Values convert to `decimal` with Excel's 15
   significant digits (`0.1 + 0.2` reads as `0.3`).
+- The number format of a price cell is checked. A currency it shows (`#,##0.00 [$€-407]`, `"₺"#,##0.00`,
+  `[$USD] #,##0.00`) must match the profile's `currency` (`currency-mismatch` error otherwise, as for CSV text); a
+  format with two currencies or an unknown symbol is an error too, and Excel's built-in currency formats, whose
+  symbol depends on the computer, are a `currency-unchecked` warning. Percent and date formats are `invalid-price`
+  errors.
+- Prices are read as displayed: rounded to the decimals the format shows (a formula shown as `792.03` but stored as
+  `792.033644859813` reads as `792.03`), or to the currency's minor unit in General format. Each read reports its
+  roundings once as `price-rounded`: info when only digits nobody saw were dropped, a warning when the sheet showed
+  a different price (a `#,##0` format hiding cents, or General showing more decimals than the currency has).
 - A merged range's value belongs to its first column and repeats down that column, so a series merged over five
   rows applies to all five while a heading merged across the sheet does not leak into price columns. Merges that
   start in or above the header row never fill data rows.
@@ -330,8 +339,10 @@ formula price and a footnote. Its profile:
 | Code | Severity | When |
 |---|---|---|
 | `layout-mismatch` | error | Sheet, header row or a mapped column not found, a header matching several columns, an empty sheet, or no items at all (diffed, an empty list would remove every product). |
-| `invalid-price` | error | A price cell that is not an amount; the problem carries the row and the raw cell text. |
-| `currency-mismatch` | error | A price marked with another currency than the profile's. |
+| `invalid-price` | error | A price cell that is not an amount (including percent and date formats); the problem carries the row and the raw cell text. |
+| `currency-mismatch` | error | A price marked with another currency than the profile's, in its text or its number format, or a format whose currency cannot be identified. |
+| `currency-unchecked` | warning | Price cells in Excel's built-in currency formats, whose symbol depends on the computer. |
+| `price-rounded` | info / warning | Price cells stored more decimals than they show and were read rounded; a warning when the sheet showed a different price. |
 | `duplicate-key` | error | Two rows with the same normalized code; both rows stay in the snapshot. |
 | `missing-code` | error / warning | The code cell is an error value (error), or a row has a price but no code (warning). |
 | `malformed-field` | error / warning | A CSV quote that is never closed (error) or a stray quote (warning). |
@@ -346,9 +357,9 @@ formula price and a footnote. Its profile:
   aliases (one column known by several names across editions) are not supported.
 - Legacy `.xls`, password-protected workbooks and `.ods` are not read; save as `.xlsx` first.
 - Hidden rows, columns and sheets are read like visible ones.
-- Currency symbols in Excel number formats are not checked; the profile's `currency` applies to numeric cells.
-- Prices come from the stored number, not the rounded display: a formula showing `1,234.57` that stores
-  `1234.5678` is read as `1234.5678`, and the diff shows it.
+- A currency symbol in a quoted literal is recognized when it is a known marker (`₺`, `TL`, `$`, `€`, `£`, `₽`) or
+  an ISO 4217 code; other words in a format (`"adet"`, `"+KDV"`) are ignored. `$` alone means USD unless a locale id
+  says otherwise (`[$$-C09]` is AUD).
 
 ## Reading PDF price lists
 
