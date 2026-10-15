@@ -1,0 +1,22 @@
+{
+  // Fabricated supplier used throughout the samples and tests.
+  "kind": "tabular",
+  "version": 1,
+  "name": "northwind-seating-xlsx",
+  "description": "Northwind Seating 2026 price list (Excel): two title rows, a two-row header with merged cells, series merged over their rows.",
+  "currency": "USD",
+  "sheet": "Price List",
+  // Row 3 holds "PRODUCT CODE" ... and "PRICE (USD)" merged over three columns; row 4 holds LIST / FABRIC / LEATHER.
+  // The titles merged down from row 3 still label row 4, so the lower row is the header.
+  "headerRow": 4,
+  "columns": {
+    "code": "PRODUCT CODE",
+    "series": "SERIES",
+    "name": "DESCRIPTION",
+    "type": "TYPE",
+    "prices": { "List": "LIST", "Fabric": "FABRIC", "Leather": "LEATHER" },
+    "attributes": { "Color": "COLOR" }
+  },
+  "skip": [ "^\\*" ],               // the footnote under the table
+  "transforms": { "*": [ "trim", "collapse-spaces" ] }
+}
