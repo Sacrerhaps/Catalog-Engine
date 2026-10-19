@@ -35,7 +35,7 @@ public sealed class InMemoryTarget : ITarget
         ArgumentNullException.ThrowIfNull(entry);
         lock (_gate)
         {
-            var items = _snapshot.Items.ToDictionary(i => i.Key, StringComparer.Ordinal);
+            var items = _snapshot.ToDictionary().ToDictionary(StringComparer.Ordinal);
             TransitionWriter.Apply(items, entry);
             _snapshot = _snapshot with
             {

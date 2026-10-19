@@ -1,0 +1,112 @@
+@page "/w/{wid:long}/imports/{iid:long}"
+@model CatalogEngine.Studio.Pages.Imports.ReadModel
+@{
+    ViewData["Title"] = Model.Import.FileName;
+    var importPath = $"/w/{Model.Workspace.Id}/imports/{Model.Import.Id}";
+    var isPdf = Model.Stored?.IsPdf ?? false;
+}
+<ol class="steps">
+    <li class="on">1. @T["Read"]</li>
+    <li class="@(Model.Import.ChangeSetJson is null ? null : "done")">2. @T["Review"]</li>
+    <li class="@(Model.Import.Status == ImportStatus.Applied ? "done" : null)">3. @T["Apply"]</li>
+</ol>
+<h1>@Model.Import.FileName</h1>
+
+@if (Model.Error is not null)
+{
+    <p class="notice bad" role="alert">@Model.Error</p>
+}
+
+<dl class="facts">
+    <dt>@T["Profile"]</dt><dd>@Model.Import.ProfileName</dd>
+    <dt>@T["Items read"]</dt><dd>@Display.Number(Model.Import.ItemCount)</dd>
+    <dt>@T["Errors"]</dt><dd>@Display.Number(Model.Import.ErrorCount)</dd>
+    <dt>@T["Warnings"]</dt><dd>@Display.Number(Model.Import.WarningCount)</dd>
+    @if (Model.Stored is { } file)
+    {
+        <dt>@T["File"]</dt><dd>@file.Name · @Display.Number(file.Length) @T["bytes"] · <code title="SHA-256">@file.Sha256[..12]</code></dd>
+    }
+    <dt>@T["Read by"]</dt><dd>@Model.Import.CreatedBy, @Display.Time(Model.Import.CreatedUtc)</dd>
+</dl>
+
+<section class="panel">
+    @if (Model.Blocked)
+    {
+        <p class="notice bad">@T["The read has errors that stop the review: a row the reader rejected is missing, and a missing row would look like a removed product. Fix the file or the profile and read it again."]</p>
+        <button type="button" disabled>@T["Compare with the store"]</button>
+    }
+    else
+    {
+        @if (Model.Import.ErrorCount > 0)
+        {
+            <p class="notice warn">@T["Codes that appear more than once are errors, but they do not stop the review: their changes are shown as blocked and cannot be applied."]</p>
+        }
+        <form method="post" asp-page-handler="Compare" class="inline-form">
+            <button type="submit">@(Model.Import.ChangeSetJson is null ? T["Compare with the store"] : T["Compare with the store again"])</button>
+        </form>
+        @if (Model.Import.ChangeSetJson is not null)
+        {
+            <a class="button secondary" href="@importPath/review">@T["Open the review"]</a>
+        }
+    }
+</section>
+
+<h2>@T["Problems"]</h2>
+@if (Model.Snapshot.Problems.Count == 0)
+{
+    <p class="muted">@T["The reader reported no problems."]</p>
+}
+else
+{
+    <table class="grid">
+        <thead><tr><th>@T["Severity"]</th><th>@T["Code"]</th><th>@T["Key"]</th><th>@T["Message"]</th><th>@T["Source"]</th></tr></thead>
+        <tbody>
+            @foreach (var problem in Model.Snapshot.Problems.OrderByDescending(p => p.Severity))
+            {
+                <tr class="sev-@problem.Severity.ToString().ToLowerInvariant()">
+                    <td>@Display.Severity(problem.Severity, T)@(CatalogSnapshot.IsBlockingError(problem) ? " · " + T["blocks"] : string.Empty)</td>
+                    <td><code>@problem.Code</code></td>
+                    <td>@problem.Key</td>
+                    <td>@problem.Message</td>
+                    <td>
+                        @if (problem.Source is { Page: { } problemPage, Row: { } problemRow } && isPdf)
+                        {
+                            <a href="@importPath/source?pg=@problemPage&row=@problemRow">@problem.Source</a>
+                        }
+                        else
+                        {
+                            @problem.Source
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+<h2>@T["Items read"]</h2>
+<table class="grid">
+    <thead><tr><th>@T["Key"]</th><th>@T["Code"]</th><th>@T["Series"]</th><th>@T["Name"]</th><th>@T["Prices"]</th><th>@T["Source"]</th></tr></thead>
+    <tbody>
+        @foreach (var item in Model.Snapshot.Items)
+        {
+            <tr>
+                <td>@item.Key</td>
+                <td>@item.Code</td>
+                <td>@item.Series</td>
+                <td>@item.Name</td>
+                <td class="num">@Display.Prices(item)</td>
+                <td>
+                    @if (item.Source is { Page: { } itemPage, Row: { } itemRow } && isPdf)
+                    {
+                        <a href="@importPath/source?pg=@itemPage&row=@itemRow">@item.Source</a>
+                    }
+                    else
+                    {
+                        @item.Source
+                    }
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>

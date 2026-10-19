@@ -1,0 +1,12 @@
+@page
+@model ErrorModel
+@{
+    ViewData["Title"] = T["Error"].Value;
+}
+<h1>@T["Something went wrong"]</h1>
+<p>@T["The request could not be completed. Nothing was applied by it; the details are in Studio's log."]</p>
+@if (Model.RequestId is not null)
+{
+    <p class="muted">@T["Request"] <code>@Model.RequestId</code></p>
+}
+<p><a href="/">@T["Workspaces"]</a></p>

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>CatalogEngine.Studio</RootNamespace>
+    <AssemblyName>CatalogEngine.Studio</AssemblyName>
+    <SatelliteResourceLanguages>tr</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <!--
+    Studio is the engine's own user interface. It talks to stores only through the neutral Catalog Target API v1
+    (CatalogEngine.Connectors.Rest) or a JSON file target; nothing in it is specific to one store.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\CatalogEngine.Core\CatalogEngine.Core.csproj" />
+    <ProjectReference Include="..\CatalogEngine.Readers\CatalogEngine.Readers.csproj" />
+    <ProjectReference Include="..\CatalogEngine.Connectors.Rest\CatalogEngine.Connectors.Rest.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="PDFtoImage" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The bundled Northwind samples, so the demo workspace works with no store and no files of one's own. -->
+    <EmbeddedResource Include="..\..\samples\northwind-pricelist.pdf" LogicalName="Samples/northwind-pricelist.pdf" Link="Samples\northwind-pricelist.pdf" />
+    <EmbeddedResource Include="..\..\samples\northwind-2026.xlsx" LogicalName="Samples/northwind-2026.xlsx" Link="Samples\northwind-2026.xlsx" />
+    <EmbeddedResource Include="..\..\samples\northwind-2026.csv" LogicalName="Samples/northwind-2026.csv" Link="Samples\northwind-2026.csv" />
+    <EmbeddedResource Include="..\..\samples\profiles\northwind-pdf.json" LogicalName="Samples/profiles/northwind-pdf.json" Link="Samples\profiles\northwind-pdf.json" />
+    <EmbeddedResource Include="..\..\samples\profiles\northwind-xlsx.json" LogicalName="Samples/profiles/northwind-xlsx.json" Link="Samples\profiles\northwind-xlsx.json" />
+    <EmbeddedResource Include="..\..\samples\profiles\northwind-csv.json" LogicalName="Samples/profiles/northwind-csv.json" Link="Samples\profiles\northwind-csv.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CatalogEngine.Studio.Tests" />
+  </ItemGroup>
+</Project>

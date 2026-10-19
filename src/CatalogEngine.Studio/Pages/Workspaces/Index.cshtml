@@ -1,0 +1,93 @@
+@page "/w/{wid:long}"
+@model CatalogEngine.Studio.Pages.Workspaces.IndexModel
+@{
+    ViewData["Title"] = Model.Workspace.Name;
+}
+<h1>@Model.Workspace.Name</h1>
+
+@if (Model.Error is not null)
+{
+    <p class="notice bad" role="alert">@Model.Error</p>
+}
+
+<section class="panel">
+    <h2>@T["New import"]</h2>
+    @if (Model.Profiles.Count == 0)
+    {
+        <p>@T["Add a supplier profile first: it tells the reader where codes, names and prices are."] <a href="/w/@Model.Workspace.Id/profiles">@T["Profiles"]</a></p>
+    }
+    else
+    {
+        <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" class="form row">
+            <label>@T["Price list"] <input type="file" name="file" required accept=".pdf,.xlsx,.xlsm,.csv,.tsv,.txt" /></label>
+            <label>@T["Profile"]
+                <select name="profileId" required>
+                    @foreach (var profile in Model.Profiles)
+                    {
+                        <option value="@profile.Id">@profile.Name (@profile.Kind)</option>
+                    }
+                </select>
+            </label>
+            <button type="submit">@T["Read the file"]</button>
+        </form>
+    }
+    @if (Model.Workspace.IsDemo)
+    {
+        <div class="samples">
+            <p>@T["Or read one of the bundled Northwind samples with its profile:"]</p>
+            @foreach (var (file, _) in BundledSamples.PriceLists)
+            {
+                <form method="post" asp-page-handler="Sample" class="inline-form">
+                    <input type="hidden" name="sample" value="@file" />
+                    <button type="submit" class="secondary">@file</button>
+                </form>
+            }
+            <p class="muted">@T["The PDF shows every kind of review item against the demo store. The workbook and the CSV are priced in another currency, and both repeat one code, so they show currency changes and a blocked key."]</p>
+        </div>
+    }
+</section>
+
+<h2>@T["Imports"]</h2>
+@if (Model.Imports.Count == 0)
+{
+    <p class="muted">@T["No imports yet."]</p>
+}
+else
+{
+    <table class="grid">
+        <thead>
+            <tr>
+                <th>#</th>
+                <th>@T["File"]</th>
+                <th>@T["Profile"]</th>
+                <th class="num">@T["Items"]</th>
+                <th>@T["Problems"]</th>
+                <th>@T["Status"]</th>
+                <th>@T["Started"]</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var import in Model.Imports)
+            {
+                <tr>
+                    <td><a href="/w/@Model.Workspace.Id/imports/@import.Id">@import.Id</a></td>
+                    <td><a href="/w/@Model.Workspace.Id/imports/@import.Id">@import.FileName</a></td>
+                    <td>@import.ProfileName</td>
+                    <td class="num">@Display.Number(import.ItemCount)</td>
+                    <td>
+                        @if (import.ErrorCount > 0)
+                        {
+                            <span class="badge flag-blocked">@T["{0} error(s)", import.ErrorCount]</span>
+                        }
+                        @if (import.WarningCount > 0)
+                        {
+                            <span class="badge flag-warn">@T["{0} warning(s)", import.WarningCount]</span>
+                        }
+                    </td>
+                    <td>@(import.Status switch { ImportStatus.Applied => T["Applied"], ImportStatus.Compared => T["Ready for review"], _ => T["Read, not compared"] })</td>
+                    <td>@Display.Time(import.CreatedUtc)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}

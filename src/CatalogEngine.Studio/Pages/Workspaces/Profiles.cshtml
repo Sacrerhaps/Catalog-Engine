@@ -1,0 +1,76 @@
+@page "/w/{wid:long}/profiles"
+@model CatalogEngine.Studio.Pages.Workspaces.ProfilesModel
+@{
+    ViewData["Title"] = T["Profiles"].Value;
+}
+<h1>@T["Profiles"]</h1>
+<p class="lead">@T["A profile tells the reader how one supplier's price list is laid out. The JSON format is described in the Catalog Engine README."]</p>
+
+@if (Model.Errors.Count > 0)
+{
+    <div class="notice bad" role="alert">
+        <strong>@T["The profile is not valid:"]</strong>
+        <ul>
+            @foreach (var error in Model.Errors)
+            {
+                <li>@error</li>
+            }
+        </ul>
+    </div>
+}
+
+@if (Model.Profiles.Count == 0)
+{
+    <p class="muted">@T["No profiles yet."]</p>
+}
+else
+{
+    <table class="grid">
+        <thead>
+            <tr><th>@T["Name"]</th><th>@T["Kind"]</th><th>@T["Description"]</th><th>@T["Updated"]</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var profile in Model.Profiles)
+            {
+                <tr>
+                    <td><a href="?show=@profile.Id">@profile.Name</a></td>
+                    <td>@profile.Kind</td>
+                    <td>@profile.Description</td>
+                    <td>@Display.Time(profile.UpdatedUtc)</td>
+                    <td class="actions">
+                        @if (profile.Kind == "pdf")
+                        {
+                            <a href="/w/@Model.Workspace.Id/profiles/@profile.Id/inspect">@T["Inspect a PDF"]</a>
+                        }
+                        <form method="post" asp-page-handler="Delete" class="inline-form" data-confirm="@T["Delete profile '{0}'?", profile.Name]">
+                            <input type="hidden" name="profileId" value="@profile.Id" />
+                            <button type="submit" class="link danger">@T["Delete"]</button>
+                        </form>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@if (Model.Shown is { } shown)
+{
+    <section class="panel">
+        <h2>@shown.Name</h2>
+        <form method="post" asp-page-handler="Upload" class="form">
+            <label>@T["Edit the JSON and save it. A profile saved under a new name is added next to this one."]
+                <textarea name="Json" rows="20" spellcheck="false">@shown.Json</textarea></label>
+            <button type="submit">@T["Save profile"]</button>
+        </form>
+    </section>
+}
+
+<details class="panel" open="@(Model.Errors.Count > 0 || Model.Profiles.Count == 0)">
+    <summary>@T["Upload a profile"]</summary>
+    <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" class="form">
+        <label>@T["Profile file (.json)"] <input type="file" name="file" accept=".json,application/json" /></label>
+        <label>@T["or paste the JSON"] <textarea asp-for="Json" rows="10" spellcheck="false"></textarea></label>
+        <p class="muted">@T["A profile with the same name replaces the existing one."]</p>
+        <button type="submit">@T["Save profile"]</button>
+    </form>
+</details>

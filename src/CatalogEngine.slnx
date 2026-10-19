@@ -1,8 +1,11 @@
 <Solution>
   <Project Path="CatalogEngine.Cli/CatalogEngine.Cli.csproj" />
   <Project Path="CatalogEngine.Connectors.Contract/CatalogEngine.Connectors.Contract.csproj" />
+  <Project Path="CatalogEngine.Connectors.Rest/CatalogEngine.Connectors.Rest.csproj" />
   <Project Path="CatalogEngine.Core/CatalogEngine.Core.csproj" />
   <Project Path="CatalogEngine.Readers/CatalogEngine.Readers.csproj" />
+  <Project Path="CatalogEngine.Studio/CatalogEngine.Studio.csproj" />
+  <Project Path="CatalogEngine.Studio.Tests/CatalogEngine.Studio.Tests.csproj" />
   <Project Path="CatalogEngine.Tests/CatalogEngine.Tests.csproj" />
   <Project Path="../samples/generator/SampleGenerator.csproj" />
 </Solution>

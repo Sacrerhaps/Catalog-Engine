@@ -1,0 +1,82 @@
+@page "/w/{wid:long}/imports/{iid:long}/source"
+@model CatalogEngine.Studio.Pages.Imports.SourceModel
+@{
+    ViewData["Title"] = T["Source"].Value;
+    var importPath = $"/w/{Model.Workspace.Id}/imports/{Model.Import.Id}";
+}
+<p class="back">
+    @if (Model.Change is not null)
+    {
+        <a href="@importPath/review">← @T["Back to the review"]</a>
+    }
+    else
+    {
+        <a href="@importPath">← @T["Back to the read summary"]</a>
+    }
+</p>
+<h1>@T["Source"] <small>@(Model.Ref?.ToString() ?? Model.Import.FileName)</small></h1>
+
+@if (Model.Change is { } change)
+{
+    <dl class="facts">
+        <dt>@T["Key"]</dt><dd>@change.Key</dd>
+        @if (change.IsItemLevel)
+        {
+            <dt>@T["Item"]</dt><dd>@change.Item?.Name · @Display.Prices(change.Item)</dd>
+        }
+        else
+        {
+            <dt>@Display.Field(change.Field, T)</dt><dd>@Display.Value(change.Field, change.Old) → <b>@Display.Value(change.Field, change.New)</b> @Display.Percent(change.DeltaPercent)</dd>
+        }
+    </dl>
+}
+
+@if (Model.Error is not null)
+{
+    <p class="notice warn" role="status">@Model.Error</p>
+}
+
+@if (Model.Inspected is { } page && Model.Line is { } line && Model.Stored is { } file)
+{
+    <div class="source-line">
+        <span class="label line-@line.Label">@line.Label</span>
+        <code>@line.Line.Text</code>
+        @if (line.Fields.Count > 0)
+        {
+            <div class="fields">
+                @foreach (var field in line.Fields.OrderBy(f => f.Key, StringComparer.Ordinal))
+                {
+                    <span><b>@field.Key</b> @field.Value</span>
+                }
+            </div>
+        }
+    </div>
+    <figure class="page-view" data-scroll-to-highlight>
+        <div class="page-canvas">
+        <img src="/w/@Model.Workspace.Id/files/@file.Id/page/@(page.Number).png" alt="@T["{1}, page {0}", page.Number, file.Name]" />
+        <svg viewBox="0 0 @SourceModel.Svg(page.Width) @SourceModel.Svg(page.Height)" preserveAspectRatio="none" aria-hidden="true">
+            <rect class="highlight" x="@SourceModel.Svg(line.Left - 4)" y="@SourceModel.Svg(page.Height - line.Top - 3)"
+                  width="@SourceModel.Svg(line.Right - line.Left + 8)" height="@SourceModel.Svg(line.Top - line.Bottom + 6)" rx="2" />
+        </svg>
+        </div>
+        <figcaption>@T["{1}, page {0}", page.Number, file.Name] · r.@line.Line.Number</figcaption>
+    </figure>
+}
+else if (Model.Ref is { Row: { } row } && Model.Stored is { IsPdf: false })
+{
+    <section class="panel">
+        <h2>@T["Row {0} of {1}", row, Model.Import.FileName]</h2>
+        @if (Model.Ref.RawText is { } raw)
+        {
+            <pre class="code">@raw</pre>
+        }
+        else if (Model.Change?.Item?.Source.RawText is { } itemRaw)
+        {
+            <pre class="code">@itemRaw</pre>
+        }
+        else
+        {
+            <p class="muted">@T["The reader kept no raw text for this row."]</p>
+        }
+    </section>
+}

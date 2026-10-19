@@ -1,0 +1,98 @@
+@page "/w/{wid:long}/profiles/{pid:long}/inspect"
+@model CatalogEngine.Studio.Pages.Workspaces.InspectModel
+@using System.Globalization
+@{
+    ViewData["Title"] = T["Inspect a PDF"].Value;
+    var basePath = $"/w/{Model.Workspace.Id}/profiles/{Model.Profile.Id}/inspect";
+}
+<h1>@T["Inspect a PDF"] <small>@Model.Profile.Name</small></h1>
+<p class="lead">@T["Every rebuilt line of the page, boxed and labelled with what the profile makes of it. Row numbers are the rows a read records, so a profile can be tuned until each line gets the right label."]</p>
+
+@if (Model.Error is not null)
+{
+    <p class="notice bad" role="alert">@Model.Error</p>
+}
+
+<div class="panel form-row-wrap">
+    <form method="get" action="@basePath" class="form row">
+        <label>@T["PDF file"]
+            <select name="file">
+                @foreach (var file in Model.Files)
+                {
+                    <option value="@file.Id" selected="@(Model.Selected?.Id == file.Id)">@file.Name (@Display.Time(file.CreatedUtc))</option>
+                }
+            </select>
+        </label>
+        <label>@T["Page"] <input type="number" name="pg" min="1" value="@(Model.Inspected?.Number ?? 1)" /></label>
+        <button type="submit" class="secondary">@T["Show"]</button>
+    </form>
+    <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" class="form row">
+        <label>@T["or upload a PDF"] <input type="file" name="upload" accept=".pdf,application/pdf" /></label>
+        <button type="submit" class="secondary">@T["Upload"]</button>
+    </form>
+</div>
+
+@if (Model.Inspected is { } page && Model.Selected is { } selected)
+{
+    <nav class="pager">
+        @if (page.Number > 1)
+        {
+            <a href="@basePath?file=@selected.Id&pg=@(page.Number - 1)">← @T["Previous page"]</a>
+        }
+        <span>@T["Page {0} of {1}", page.Number, page.PageCount]</span>
+        @if (page.Number < page.PageCount)
+        {
+            <a href="@basePath?file=@selected.Id&pg=@(page.Number + 1)">@T["Next page"] →</a>
+        }
+    </nav>
+    <div class="inspect">
+        <figure class="page-view">
+            <div class="page-canvas">
+            <img src="/w/@Model.Workspace.Id/files/@selected.Id/page/@(page.Number).png" alt="@T["Page {0}", page.Number]" />
+            <svg viewBox="0 0 @InspectModel.Svg(page.Width) @InspectModel.Svg(page.Height)" preserveAspectRatio="none" aria-hidden="true">
+                @foreach (var line in page.Lines)
+                {
+                    <rect class="@InspectModel.LabelClass(line.Label)" x="@InspectModel.Svg(line.Left - 1.5)" y="@InspectModel.Svg(page.Height - line.Top - 1.5)"
+                          width="@InspectModel.Svg(line.Right - line.Left + 3)" height="@InspectModel.Svg(line.Top - line.Bottom + 3)">
+                        <title>r.@line.Line.Number @line.Label</title>
+                    </rect>
+                }
+            </svg>
+            </div>
+        </figure>
+        <table class="grid lines">
+            <thead><tr><th>@T["Row"]</th><th class="num">y</th><th class="num">@T["Size"]</th><th>@T["Label"]</th><th>@T["Text and fields"]</th></tr></thead>
+            <tbody>
+                @foreach (var line in page.Lines)
+                {
+                    <tr>
+                        <td>r.@line.Line.Number</td>
+                        <td class="num">@line.Line.Baseline.ToString("0.0", CultureInfo.CurrentCulture)</td>
+                        <td class="num">@line.Line.FontSize.ToString("0.0", CultureInfo.CurrentCulture)</td>
+                        <td><span class="label @InspectModel.LabelClass(line.Label)">@line.Label</span></td>
+                        <td>
+                            <code>@line.Line.Text</code>
+                            @if (line.Fields.Count > 0)
+                            {
+                                <div class="fields">
+                                    @foreach (var field in line.Fields.OrderBy(f => f.Key, StringComparer.Ordinal))
+                                    {
+                                        <span><b>@field.Key</b> @field.Value</span>
+                                    }
+                                </div>
+                            }
+                            @foreach (var problem in line.Problems.Where(p => p.Severity != ProblemSeverity.Info))
+                            {
+                                <div class="problem">@Display.Severity(problem.Severity, T) <code>@problem.Code</code>: @problem.Message</div>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+else if (Model.Files.Count == 0 && Model.Error is null)
+{
+    <p class="muted">@T["Upload a PDF to inspect it with this profile."]</p>
+}

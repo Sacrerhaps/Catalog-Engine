@@ -3,13 +3,16 @@
 Turn supplier price lists (PDF, Excel, CSV) into a normalized catalog, see exactly what changed compared with
 the live catalog, apply only the changes a person approved, and roll any import back.
 
-Catalog Engine is a .NET 10 library plus a small CLI. It has no UI of its own: the consuming site's admin panel
-is the UI, and the engine gives it everything it needs (a reviewable change set with stable ids, a journal, and
-a rollback that refuses to clobber later edits).
+Catalog Engine is a .NET 10 library, a small CLI and **Studio**, a local web app that walks a person through an
+import: read the file, review what would change, apply the selected changes, roll back. A store is reached only
+through the neutral [Catalog Target API](docs/target-api-v1.md), so the engine never depends on one store's code;
+a site that would rather build the review into its own admin panel gets everything it needs from the library (a
+reviewable change set with stable ids, a journal, and a rollback that refuses to clobber later edits).
 
-> Status: v0.1.1. The core (model, normalization, diff, apply, journal, rollback, JSON file target, CLI) and the
-> Excel, CSV and PDF readers (with `inspect-pdf`) are done. [docs/DEMO.md](docs/DEMO.md) records a run of every
-> command on the bundled samples; [CHANGELOG.md](CHANGELOG.md) lists the safety fixes of 0.1.1.
+> Status: v0.2.0. The core (model, normalization, diff, apply, journal, rollback, JSON file target, CLI), the
+> Excel, CSV and PDF readers (with `inspect-pdf`), the Catalog Target API contract with its REST connector, and
+> [Studio](#studio) are done. [docs/DEMO.md](docs/DEMO.md) records a run of every CLI command on the bundled
+> samples; [CHANGELOG.md](CHANGELOG.md) lists what each version added and fixed.
 
 ## Why
 
@@ -73,7 +76,56 @@ flowchart LR
 | `CatalogEngine.Readers` | Profile-driven readers: Excel (ClosedXML), CSV (CsvHelper), PDF (PdfPig). |
 | `CatalogEngine.Cli` | `catalog-engine` command-line tool. |
 | `CatalogEngine.Connectors.Contract` | The neutral [Catalog Target API v1](docs/target-api-v1.md) ([OpenAPI](docs/target-api-v1.openapi.json)) through which the engine reaches a live store: wire types, value rules, a typed client, an in-memory reference target, and a conformance kit that checks any store over HTTP. No dependency on the engine; a store implements the API with its own code. |
-| `CatalogEngine.Tests` | xUnit tests, all on fabricated data. |
+| `CatalogEngine.Connectors.Rest` | `RestTarget`: an `ITarget` for any store that serves the Catalog Target API, with the store's receipts kept in the journal. |
+| `CatalogEngine.Studio` | The local web app (ASP.NET Core Razor Pages, SQLite, English and Turkish). See [Studio](#studio). |
+| `CatalogEngine.Tests`, `CatalogEngine.Studio.Tests` | xUnit tests, all on fabricated data. |
+
+## Studio
+
+Studio is the engine's own user interface. It runs on your computer and keeps everything in one data folder.
+
+```bash
+dotnet run --project src/CatalogEngine.Studio    # http://127.0.0.1:5310
+```
+
+On first start it creates a **Northwind demo** workspace (last year's catalog in a JSON file target, plus the three
+sample profiles), so the whole flow can be tried with no store and no files of one's own.
+
+- **Workspace**: one store. Either a store that serves the Catalog Target API (base URL and API key; the key is
+  encrypted with ASP.NET Core Data Protection and never shown again) or a JSON file target in the data folder, for
+  trials. Once a workspace has a history with a store, its address cannot change, and a new address always needs
+  the key again.
+- **Profiles**: upload or paste a supplier profile; the engine's loader validates it. Open one to edit its JSON.
+  For a PDF profile, *Inspect a PDF* draws a page with every reconstructed line boxed and labelled with what the
+  profile makes of it (item, section, block, ignored, no-price, rejected, ...), which is how a profile is tuned.
+- **Import**: upload a price list and pick a profile. *Read* lists the items and the reader's problems; a read with
+  errors cannot be compared. *Compare with the store* fetches the store's current catalog and diffs it.
+- **Review**: changes grouped as changed, new, removed and flagged, filterable by text and flag. Unflagged changes
+  start selected; flagged ones are held until a person selects them; blocked ones can never be applied. For a PDF,
+  every row links to the page with that row highlighted.
+- **Apply** sends the selection; if the store changed since the comparison, nothing is applied and the conflicts are
+  listed. **History** shows every apply and rollback; a rollback applies the exact inverse and refuses when those
+  values were edited since.
+
+Configuration (`appsettings.json`, section `Studio`, or environment variables such as `Studio__DataDirectory`):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `DataDirectory` | the user's local app data folder, `CatalogEngine.Studio` | Database, JSON file targets, uploaded files, rendered pages, encryption keys. |
+| `SeedDemo` | `true` | Create the Northwind demo workspace on first start. |
+| `MaxUploadMegabytes` | `64` | Largest upload. |
+| `PreviewDpi` | `110` | Resolution of rendered PDF pages. |
+| `BasicAuth:Username`, `BasicAuth:Password` | empty | HTTP basic authentication. Studio listens on `127.0.0.1` unless told otherwise and refuses any other address without it. |
+
+PDF pages are rendered with PDFtoImage (PDFium), bundled for Windows, Linux and macOS; a page larger than about
+4,000 × 4,000 pixels at the preview resolution is drawn at a lower one.
+
+Security notes. On loopback, Studio answers only the host names `localhost`, `127.0.0.1` and `[::1]` (unless
+`AllowedHosts` says otherwise), so a web page whose own name resolves to 127.0.0.1 cannot drive it from the browser.
+The Data Protection keys that encrypt store API keys live in the data folder's `keys` directory; on macOS and Linux
+they are not encrypted themselves, so anyone who can read the data folder can read the API keys: keep it in your
+own account. Basic auth sends the password with every request; before listening on a network address, put Studio
+behind HTTPS (a reverse proxy).
 
 ## Quick start
 
@@ -559,11 +611,11 @@ The reasoning is in [docs/DESIGN.md](docs/DESIGN.md). In short:
 
 ## Local package feed
 
-The two libraries are published as local NuGet packages:
+The libraries (`Core`, `Readers`, `Connectors.Contract`, `Connectors.Rest`) are published as local NuGet packages:
 
 ```bash
 dotnet pack src/CatalogEngine.slnx -c Release -o artifacts
-# → artifacts/CatalogEngine.Core.0.1.1.nupkg, artifacts/CatalogEngine.Readers.0.1.1.nupkg
+# → artifacts/CatalogEngine.Core.0.2.0.nupkg, artifacts/CatalogEngine.Readers.0.2.0.nupkg, ...
 ```
 
 In the consuming solution, add the folder as a package source (for example in its `nuget.config`):
@@ -574,7 +626,7 @@ In the consuming solution, add the folder as a package source (for example in it
 </packageSources>
 ```
 
-and reference `CatalogEngine.Core` / `CatalogEngine.Readers` version `0.1.1`.
+and reference `CatalogEngine.Core` / `CatalogEngine.Readers` version `0.2.0`.
 
 Release builds set `ContinuousIntegrationBuild`, so source and `.pdb` paths inside the packed DLLs are `/_/...`
 rather than the packing machine's directories.

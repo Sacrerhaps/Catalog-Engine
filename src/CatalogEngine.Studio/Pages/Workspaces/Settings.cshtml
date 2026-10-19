@@ -1,0 +1,54 @@
+@page "/w/{wid:long}/settings"
+@model CatalogEngine.Studio.Pages.Workspaces.SettingsModel
+@{
+    ViewData["Title"] = T["Settings"].Value;
+}
+<h1>@T["Settings"]</h1>
+
+@if (Model.Error is not null)
+{
+    <p class="notice bad" role="alert">@Model.Error</p>
+}
+@if (Model.Check is { } check)
+{
+    <div class="notice @(check.Succeeded ? "ok" : "bad")" role="status">
+        <strong>@(check.Succeeded ? T["Connected"] : T["Connection failed"])</strong>
+        <span>@check.Message</span>
+        @if (check.StoreName is not null)
+        {
+            <span>· @check.StoreName</span>
+        }
+        @if (check.ItemCount is { } items)
+        {
+            <span>· @T["{0} items, {1} active", Display.Number(items), Display.Number(check.ActiveCount ?? 0)]</span>
+        }
+    </div>
+}
+
+<form method="post" asp-page-handler="Save" class="form panel">
+    <label>@T["Name"] <input asp-for="Name" required maxlength="100" /></label>
+    @if (Model.Workspace.Kind == WorkspaceKind.TargetApi)
+    {
+        <label>@T["Target API base URL"] <input asp-for="ApiUrl" required /></label>
+        <label>@T["API key"] <input asp-for="ApiKey" type="password" autocomplete="off" placeholder="@T["Leave empty to keep the stored key ({0})", Model.Workspace.ApiKeyHint ?? "–"]" /></label>
+    }
+    else
+    {
+        <p class="muted">@T["JSON file target in Studio's data folder"]</p>
+    }
+    <label>@T["Price jump threshold (%)"] <input asp-for="PriceJump" inputmode="decimal" /></label>
+    <button type="submit">@T["Save"]</button>
+</form>
+
+<form method="post" asp-page-handler="Test" class="panel">
+    <button type="submit" class="secondary">@T["Test the connection"]</button>
+</form>
+
+<details class="panel danger">
+    <summary>@T["Delete this workspace"]</summary>
+    <p>@T["Deletes Studio's profiles, imports and history of this workspace. The store itself is not changed, but its history can then no longer be rolled back from Studio."]</p>
+    <form method="post" asp-page-handler="Delete" class="form row">
+        <label>@T["Type the workspace's name"] <input name="confirm" autocomplete="off" /></label>
+        <button type="submit" class="danger">@T["Delete"]</button>
+    </form>
+</details>

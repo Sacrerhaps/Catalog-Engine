@@ -1,0 +1,180 @@
+@page "/w/{wid:long}/imports/{iid:long}/review"
+@model CatalogEngine.Studio.Pages.Imports.ReviewModel
+@{
+    ViewData["Title"] = T["Review"].Value + " · " + Model.Import.FileName;
+    var importPath = $"/w/{Model.Workspace.Id}/imports/{Model.Import.Id}";
+    var summary = Model.Changes.Summary;
+    string[] tabs = ["changed", "new", "removed", "flagged"];
+    var tabNames = new Dictionary<string, string>
+    {
+        ["changed"] = T["Changed"],
+        ["new"] = T["New"],
+        ["removed"] = T["Removed"],
+        ["flagged"] = T["Flagged"],
+    };
+}
+<ol class="steps">
+    <li class="done"><a href="@importPath">1. @T["Read"]</a></li>
+    <li class="on">2. @T["Review"]</li>
+    <li class="@(Model.Import.Status == ImportStatus.Applied ? "done" : null)">3. @T["Apply"]</li>
+</ol>
+<h1>@T["Review"] <small>@Model.Import.FileName</small></h1>
+
+@if (Model.Error is not null)
+{
+    <div class="notice bad" role="alert">
+        <p>@Model.Error</p>
+        @if (Model.Conflicts.Count > 0)
+        {
+            <ul>
+                @foreach (var conflict in Model.Conflicts)
+                {
+                    <li><b>@conflict.Key</b> @Display.Field(conflict.Field, T): @conflict.Reason (@T["expected {0}, found {1}", Display.Value(conflict.Field, conflict.Expected), Display.Value(conflict.Field, conflict.Actual)])</li>
+                }
+            </ul>
+        }
+    </div>
+}
+
+<ul class="summary">
+    <li><b>@summary.FieldChanges</b> @T["field changes in {0} items", summary.ChangedItems]</li>
+    <li><b>@summary.Added</b> @T["new items"]</li>
+    <li><b>@summary.Removed</b> @T["removed items"]</li>
+    <li><b>@summary.Flagged</b> @T["flagged changes"]</li>
+    <li><b>@summary.Blocked</b> @T["blocked changes"]</li>
+    <li><b>@summary.Unchanged</b> @T["unchanged items"]</li>
+    <li class="muted">@T["Compared {0}", Model.Import.ComparedUtc is { } compared ? Display.Time(compared) : "–"]</li>
+</ul>
+
+<p class="lead">@T["Unflagged changes start selected. Flagged changes are held: they are never selected for you, and are applied only when you select them."]</p>
+
+@if (Model.Rows.Count == 0)
+{
+    <p class="notice ok">@T["The store already holds everything in this price list. Nothing to apply."]</p>
+}
+else
+{
+    <form method="post" asp-page-handler="Apply" id="review" data-review>
+        <div class="tabs" role="tablist">
+            @foreach (var tab in tabs)
+            {
+                <button type="button" role="tab" data-tab="@tab">@tabNames[tab] <span class="count">@Model.Count(tab)</span></button>
+            }
+        </div>
+        <div class="toolbar">
+            <input type="search" data-filter-text placeholder="@T["Filter by key, name or field"]" aria-label="@T["Filter by key, name or field"]" />
+            <select data-filter-flag aria-label="@T["Flag"]">
+                <option value="">@T["Any flag or none"]</option>
+                <option value="none">@T["No flag"]</option>
+                @foreach (var flag in Display.AllFlags)
+                {
+                    <option value="@flag">@Display.FlagLabel(flag, T)</option>
+                }
+            </select>
+            <button type="button" class="secondary" data-select="visible">@T["Select all shown"]</button>
+            <button type="button" class="secondary" data-select="none">@T["Clear all shown"]</button>
+            <span class="muted" data-selected-count data-template="@T["{0} selected", "#"]"></span>
+        </div>
+
+        <table class="grid review">
+            <thead>
+                <tr>
+                    <th><span class="sr-only">@T["Select"]</span></th>
+                    <th>@T["Key"]</th>
+                    <th>@T["Field"]</th>
+                    <th class="num">@T["Old"]</th>
+                    <th class="num">@T["New"]</th>
+                    <th class="num">Δ%</th>
+                    <th>@T["Flags"]</th>
+                    <th>@T["Source"]</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in Model.Rows)
+                {
+                    var change = row.Change;
+                    var name = change.Item?.Name;
+                    var text = $"{change.Key} {change.Field} {name} {change.Old} {change.New}".ToLowerInvariant();
+                    var flagNames = row.Flags.Count == 0 ? "none" : string.Join(' ', row.Flags.Select(f => f.Flag.ToString()));
+                    <tr data-row data-tab="@row.Tab" data-held="@(row.Held ? "1" : "0")" data-flags="@flagNames" data-text="@text" class="@(row.Blocked ? "blocked" : row.Applied ? "applied" : row.Held ? "held" : null)">
+                        <td>
+                            <input type="checkbox" name="ids" value="@change.Id" checked="@(Model.Selected.Contains(change.Id) && !row.Blocked && !row.Applied)" disabled="@(row.Blocked || row.Applied)" aria-label="@T["Select {0} {1}", change.Key, change.Field]" />
+                        </td>
+                        <td><b>@change.Key</b>@if (name is not null && change.IsItemLevel) {<br /><span class="muted">@name</span>}</td>
+                        <td>
+                            @if (change.Kind == ChangeKind.Added)
+                            {
+                                <span>@T["New item"]</span>
+                            }
+                            else if (change.Kind == ChangeKind.Removed)
+                            {
+                                <span>@T["Item removed"]</span>
+                            }
+                            else
+                            {
+                                <span>@Display.Field(change.Field, T)</span>
+                            }
+                        </td>
+                        @if (change.Kind == ChangeKind.Added)
+                        {
+                            <td class="num">–</td>
+                            <td class="num">@Display.Prices(change.Item)</td>
+                        }
+                        else if (change.Kind == ChangeKind.Removed)
+                        {
+                            <td class="num">@Display.Prices(change.Item)</td>
+                            <td class="num">@T["off the catalog"]</td>
+                        }
+                        else if (change.IsBlocked)
+                        {
+                            <td>@change.Old</td>
+                            <td>@change.New</td>
+                        }
+                        else
+                        {
+                            <td class="num">@Display.Value(change.Field, change.Old)</td>
+                            <td class="num">@Display.Value(change.Field, change.New)</td>
+                        }
+                        <td class="num">@Display.Percent(change.DeltaPercent)</td>
+                        <td>
+                            @if (row.Applied)
+                            {
+                                <span class="badge flag-ok">@T["Applied"]</span>
+                            }
+                            @foreach (var flag in row.Flags)
+                            {
+                                <div class="flag"><span class="badge @flag.Css">@flag.Label</span> <span class="reason">@flag.Reason</span></div>
+                            }
+                            @if (change.Note is not null && (row.Blocked || change.Flags.HasFlag(ChangeFlags.LikelyRename)))
+                            {
+                                <div class="muted small">@change.Note</div>
+                            }
+                        </td>
+                        <td>
+                            @if (row.HasPreview)
+                            {
+                                <a href="@importPath/source?change=@change.Id">@row.Source</a>
+                            }
+                            else if (row.Source is not null)
+                            {
+                                <span class="muted">@row.Source</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <p class="muted" data-empty hidden>@T["No change matches the filter."]</p>
+
+        <input type="hidden" name="compared" value="@Model.ComparedStamp" />
+        <div class="apply-bar">
+            <button type="submit" data-confirm="@T["Apply the selected changes to the store?"]">@T["Apply selected"]</button>
+            <span class="muted">@T["Changes are checked against the store's current values; if anything changed there since the comparison, nothing is applied."]</span>
+        </div>
+    </form>
+}
+
+<form method="post" asp-page-handler="Compare" class="panel">
+    <button type="submit" class="secondary">@T["Compare with the store again"]</button>
+    <a href="/w/@Model.Workspace.Id/history">@T["History"]</a>
+</form>

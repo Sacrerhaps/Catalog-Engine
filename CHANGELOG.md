@@ -3,9 +3,31 @@
 All notable changes to Catalog Engine. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor version may break the API).
 
-## Unreleased
+## 0.2.0 - 2026-10-19
 
 ### Added
+
+- **Studio** (`CatalogEngine.Studio`): the engine's own local web app (Razor Pages, SQLite, English and Turkish).
+  Workspaces (one store each: a Catalog Target API store with an API key encrypted at rest, or a JSON file target
+  for trials), supplier profiles (upload, validate, view and edit, PDF inspection with every line labelled on the
+  rendered page), import (read summary with the reader's problems; a read with errors cannot be compared), review
+  (changed, new, removed and flagged tabs, filters, held and blocked changes, PDF source preview with the row
+  highlighted), apply (nothing is written when the store changed since the comparison) and history with rollback.
+  Listens on `127.0.0.1` and refuses any other address without basic auth. A Northwind demo workspace is seeded on
+  first start.
+- **`CatalogEngine.Connectors.Rest`**: `RestTarget`, an `ITarget` over the Catalog Target API; the store's receipt
+  is kept in the journal entry (`JournalEntry.TargetReceiptId`).
+- `PdfInspector.InspectPage` returns the labelled lines of one page, for a visual inspection or a source preview.
+
+### Changed
+
+- **Duplicate keys in a target.** `ChangeApplier` refused every apply and rollback when the target held a key more
+  than once. A store reached over the API can hold two items that fold into one catalog key (`NW 01` and `NW-01`),
+  and one such pair locked the whole store. Now only a change to a duplicated key is refused (the diff already blocks
+  it as `KeyCollision`); every other change goes through. `InMemoryTarget` and `JsonFileTarget` keep one item per
+  key and still refuse to write while they hold a duplicate.
+- **`RestTarget` holds a value the store locked after the comparison**: an apply whose change was reviewed without
+  the `TargetLocked` flag is refused when the store's current locks cover it. Rollbacks are not held.
 
 - **Catalog Target API v1** (`docs/target-api-v1.md`, `docs/target-api-v1.openapi.json`): the neutral contract
   between the engine and a store. `GET snapshot` (items with key, code, series, name, type, attributes, prices as

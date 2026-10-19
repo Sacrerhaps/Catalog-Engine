@@ -154,7 +154,17 @@ public sealed class ChangeApplier
         try
         {
             var snapshot = target.GetSnapshot();
-            current = snapshot.ToDictionary();
+
+            // A key the target holds more than once (a store whose own items fold into one catalog key) cannot be
+            // checked against one item, so a change to it is refused; changes to every other key still go through.
+            var duplicateKeys = snapshot.FindDuplicateKeys().Select(p => p.Key).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var touched = changes.Select(c => c.Key).Where(duplicateKeys.Contains).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+            if (touched.Count > 0)
+            {
+                throw new CatalogEngineException($"The target holds {string.Join(", ", touched)} more than once, and the selection changes it.");
+            }
+
+            current = snapshot.Items.Where(i => !duplicateKeys.Contains(i.Key)).ToDictionary(i => i.Key, StringComparer.Ordinal);
             sourceFilesBefore = snapshot.SourceFiles;
         }
         catch (CatalogEngineException ex)

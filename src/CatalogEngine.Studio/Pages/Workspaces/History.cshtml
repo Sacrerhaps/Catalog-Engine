@@ -1,0 +1,126 @@
+@page "/w/{wid:long}/history/{jid?}"
+@model CatalogEngine.Studio.Pages.Workspaces.HistoryModel
+@using CatalogEngine.Targets
+@{
+    ViewData["Title"] = T["History"].Value;
+    var basePath = $"/w/{Model.Workspace.Id}/history";
+}
+<h1>@T["History"]</h1>
+<p class="lead">@T["Every apply and rollback, newest first. A rollback applies the exact inverse of an entry, and refuses if the store changed those values since."]</p>
+
+@if (Model.Error is not null)
+{
+    <div class="notice bad" role="alert">
+        <p>@Model.Error</p>
+        @if (Model.Conflicts.Count > 0)
+        {
+            <ul>
+                @foreach (var conflict in Model.Conflicts)
+                {
+                    <li><b>@conflict.Key</b> @Display.Field(conflict.Field, T): @conflict.Reason (@T["expected {0}, found {1}", Display.Value(conflict.Field, conflict.Expected), Display.Value(conflict.Field, conflict.Actual)])</li>
+                }
+            </ul>
+        }
+    </div>
+}
+
+@if (Model.Shown is { } shown)
+{
+    <section class="panel">
+        <h2>@T["Journal entry"] <code>@shown.Id</code></h2>
+        <dl class="facts">
+            <dt>@T["Operation"]</dt><dd>@(shown.Operation == JournalOperation.Apply ? T["Applied"] : T["Rolled back"])@(shown.Reverts is { } reverts ? " · " + T["reverts {0}", reverts] : string.Empty)</dd>
+            <dt>@T["By"]</dt><dd>@shown.Actor, @Display.Time(shown.Utc)</dd>
+            @if (shown.TargetReceiptId is { } receipt)
+            {
+                <dt>@T["Store receipt"]</dt><dd><code>@receipt</code></dd>
+            }
+            @if (shown.SourceFiles.Count > 0)
+            {
+                <dt>@T["Source files"]</dt><dd>@string.Join(", ", shown.SourceFiles.Select(f => f.Name))</dd>
+            }
+        </dl>
+        <table class="grid">
+            <thead><tr><th>@T["Key"]</th><th>@T["Field"]</th><th class="num">@T["Old"]</th><th class="num">@T["New"]</th></tr></thead>
+            <tbody>
+                @foreach (var change in shown.Changes)
+                {
+                    <tr>
+                        <td>@change.Key</td>
+                        <td>@(change.Kind switch { ChangeKind.Added => T["New item"].Value, ChangeKind.Removed => T["Item removed"].Value, _ => Display.Field(change.Field, T) })</td>
+                        @if (change.IsItemLevel)
+                        {
+                            <td class="num">@(change.Kind == ChangeKind.Removed ? Display.Prices(change.Item) : "–")</td>
+                            <td class="num">@(change.Kind == ChangeKind.Added ? Display.Prices(change.Item) : "–")</td>
+                        }
+                        else
+                        {
+                            <td class="num">@Display.Value(change.Field, change.Old)</td>
+                            <td class="num">@Display.Value(change.Field, change.New)</td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <p><a href="@basePath">← @T["All entries"]</a></p>
+    </section>
+}
+
+@if (Model.Entries.Count == 0)
+{
+    <p class="muted">@T["Nothing has been applied to this store from Studio yet."]</p>
+}
+else
+{
+    <table class="grid">
+        <thead>
+            <tr><th>@T["Entry"]</th><th>@T["When"]</th><th>@T["Operation"]</th><th class="num">@T["Changes"]</th><th>@T["By"]</th><th>@T["Status"]</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var entry in Model.Entries)
+            {
+                var rolledBack = Model.RolledBackBy.TryGetValue(entry.Id, out var by) ? by : null;
+                <tr class="@(rolledBack is not null ? "muted-row" : null)">
+                    <td><a href="@basePath/@entry.Id"><code>@entry.Id</code></a></td>
+                    <td>@Display.Time(entry.Utc)</td>
+                    <td>
+                        @(entry.Operation == JournalOperation.Apply ? T["Applied"] : T["Rolled back"])
+                        @if (entry.Forced)
+                        {
+                            <span class="badge flag-warn">@T["forced"]</span>
+                        }
+                        @if (Model.ImportOf.TryGetValue(entry.Id, out var importId))
+                        {
+                            <a class="small" href="/w/@Model.Workspace.Id/imports/@importId/review">@T["import #{0}", importId]</a>
+                        }
+                    </td>
+                    <td class="num">@entry.Changes.Count</td>
+                    <td>@entry.Actor</td>
+                    <td>
+                        @if (rolledBack is not null)
+                        {
+                            <span>@T["rolled back by {0}", rolledBack.Id]</span>
+                        }
+                        else if (entry.Reverts is { } reverted)
+                        {
+                            <span>@T["reverts {0}", reverted]</span>
+                        }
+                        else
+                        {
+                            <span>@T["in effect"]</span>
+                        }
+                    </td>
+                    <td>
+                        @if (rolledBack is null)
+                        {
+                            <form method="post" action="@basePath?handler=Rollback" asp-antiforgery="true" class="inline-form" data-confirm="@T["Roll back {0}?", entry.Id]">
+                                <input type="hidden" name="journalId" value="@entry.Id" />
+                                <button type="submit" class="secondary small">@T["Roll back"]</button>
+                            </form>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}

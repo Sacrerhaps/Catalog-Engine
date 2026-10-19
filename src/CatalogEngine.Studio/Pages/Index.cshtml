@@ -1,0 +1,56 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = T["Workspaces"].Value;
+}
+<h1>@T["Workspaces"]</h1>
+<p class="lead">@T["A workspace is one store: its connection, its supplier profiles, its imports and its history."]</p>
+
+@if (Model.Error is not null)
+{
+    <p class="notice bad" role="alert">@Model.Error</p>
+}
+
+<ul class="cards">
+    @foreach (var workspace in Model.Workspaces)
+    {
+        <li class="card">
+            <a class="card-title" href="/w/@workspace.Id">@workspace.Name</a>
+            @if (workspace.IsDemo)
+            {
+                <span class="badge flag-info">@T["Demo"]</span>
+            }
+            <p class="muted">
+                @if (workspace.Kind == WorkspaceKind.TargetApi)
+                {
+                    <span>@T["Target API"]: <code>@workspace.ApiUrl</code></span>
+                }
+                else
+                {
+                    <span>@T["JSON file target in Studio's data folder"]</span>
+                }
+            </p>
+        </li>
+    }
+</ul>
+@if (Model.Workspaces.Count == 0)
+{
+    <p class="muted">@T["No workspaces yet."]</p>
+}
+
+<details class="panel" open="@(Model.Error is not null)">
+    <summary>@T["New workspace"]</summary>
+    <form method="post" asp-page-handler="Create" enctype="multipart/form-data" class="form">
+        <label>@T["Name"] <input asp-for="Input.Name" required maxlength="100" /></label>
+        <fieldset>
+            <legend>@T["Store connection"]</legend>
+            <label class="inline"><input type="radio" asp-for="Input.Kind" value="@WorkspaceKind.TargetApi" /> @T["A store that serves the Catalog Target API"]</label>
+            <label class="inline"><input type="radio" asp-for="Input.Kind" value="@WorkspaceKind.JsonFile" /> @T["A JSON file target in Studio's data folder (for trials)"]</label>
+            <label>@T["Target API base URL"] <input asp-for="Input.ApiUrl" placeholder="https://store.example/api/catalog/v1" /></label>
+            <label>@T["API key"] <input asp-for="Input.ApiKey" type="password" autocomplete="off" /></label>
+            <label>@T["Starting catalog for a JSON file target (optional snapshot .json)"] <input type="file" name="seed" accept=".json,application/json" /></label>
+        </fieldset>
+        <label>@T["Price jump threshold (%)"] <input asp-for="Input.PriceJump" inputmode="decimal" /></label>
+        <button type="submit">@T["Create workspace"]</button>
+    </form>
+</details>

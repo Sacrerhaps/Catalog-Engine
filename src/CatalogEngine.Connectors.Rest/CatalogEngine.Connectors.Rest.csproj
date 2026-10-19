@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>CatalogEngine.Connectors.Rest</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>CatalogEngine.Connectors.Rest</PackageId>
+    <Description>An ITarget for any store that serves the Catalog Target API v1: reads the store's catalog, applies approved changes as one optimistic change set, and rolls them back by sending the inverse.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CatalogEngine.Core\CatalogEngine.Core.csproj" />
+    <ProjectReference Include="..\CatalogEngine.Connectors.Contract\CatalogEngine.Connectors.Contract.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CatalogEngine.Tests" />
+  </ItemGroup>
+</Project>

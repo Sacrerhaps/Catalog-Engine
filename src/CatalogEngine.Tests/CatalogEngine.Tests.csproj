@@ -23,6 +23,7 @@
     <ProjectReference Include="..\CatalogEngine.Readers\CatalogEngine.Readers.csproj" />
     <ProjectReference Include="..\CatalogEngine.Cli\CatalogEngine.Cli.csproj" />
     <ProjectReference Include="..\CatalogEngine.Connectors.Contract\CatalogEngine.Connectors.Contract.csproj" />
+    <ProjectReference Include="..\CatalogEngine.Connectors.Rest\CatalogEngine.Connectors.Rest.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

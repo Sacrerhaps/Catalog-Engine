@@ -8,7 +8,12 @@
     <PackageVersion Include="PdfPig" Version="0.1.16" />
     <PackageVersion Include="ClosedXML" Version="0.105.1" />
     <PackageVersion Include="CsvHelper" Version="33.1.0" />
+    <!-- Studio -->
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.13" />
+    <!-- Renders PDF pages for the source preview (MIT; PDFium via bblanchon.PDFium, SkiaSharp). -->
+    <PackageVersion Include="PDFtoImage" Version="5.4.0" />
     <!-- Tests -->
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.13" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />

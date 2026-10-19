@@ -17,6 +17,47 @@ public sealed record PdfInspectOptions
     public double? LineMergeTolerance { get; init; }
 }
 
+/// <summary>One rebuilt line of a page and what a profile makes of it (see <see cref="PdfInspector.InspectPage"/>).</summary>
+/// <param name="Line">The line with its words and positions.</param>
+/// <param name="Label">
+/// What the profile makes of the line (text, ignored, section, block, item, no-price, skipped or rejected), or null when
+/// no profile was given.
+/// </param>
+/// <param name="Fields">Header text or the row's field values (path to text), as the reader would store them.</param>
+/// <param name="Problems">Problems the profile reports for the line.</param>
+public sealed record PdfInspectedLine(PdfLine Line, string? Label, IReadOnlyDictionary<string, string> Fields, IReadOnlyList<Problem> Problems)
+{
+    /// <summary>Share of the font size a glyph reaches above the baseline (capitals and ascenders).</summary>
+    private const double Ascent = 0.8;
+
+    /// <summary>Share of the font size a glyph reaches below the baseline (descenders).</summary>
+    private const double Descent = 0.25;
+
+    /// <summary>Left edge of the line's words, in PDF points from the left edge of the page.</summary>
+    public double Left => Line.Words.Count == 0 ? 0 : Line.Words.Min(w => w.Left);
+
+    /// <summary>Right edge of the line's words.</summary>
+    public double Right => Line.Words.Count == 0 ? 0 : Line.Words.Max(w => w.Right);
+
+    /// <summary>Approximate top of the line's glyphs, in PDF points from the bottom of the page.</summary>
+    public double Top => Line.Words.Count == 0 ? Line.Baseline : Line.Words.Max(w => w.Baseline + (w.FontSize * Ascent));
+
+    /// <summary>Approximate bottom of the line's glyphs (descenders included).</summary>
+    public double Bottom => Line.Words.Count == 0 ? Line.Baseline : Line.Words.Min(w => w.Baseline - (w.FontSize * Descent));
+}
+
+/// <summary>The rebuilt lines of one page with their labels, for a visual profile inspection or a source preview.</summary>
+/// <param name="Number">1-based page number.</param>
+/// <param name="PageCount">Pages in the document.</param>
+/// <param name="Width">Page width in points.</param>
+/// <param name="Height">Page height in points.</param>
+/// <param name="Lines">The lines in reading order; <see cref="PdfLine.Number"/> is the row a <see cref="SourceRef"/> names.</param>
+public sealed record PdfInspectedPage(int Number, int PageCount, double Width, double Height, IReadOnlyList<PdfInspectedLine> Lines)
+{
+    /// <summary>The line a <see cref="SourceRef.Row"/> names, or null.</summary>
+    public PdfInspectedLine? FindRow(int row) => Lines.FirstOrDefault(l => l.Line.Number == row);
+}
+
 /// <summary>
 /// Prints the rebuilt lines of a PDF with their positions: the view a profile author needs to write row patterns,
 /// header rules, column anchors and regions.
@@ -24,6 +65,52 @@ public sealed record PdfInspectOptions
 public static class PdfInspector
 {
     private const string Indent = "      ";
+
+    private static readonly IReadOnlyDictionary<string, string> NoFields = new Dictionary<string, string>();
+
+    /// <summary>
+    /// The rebuilt lines of page <paramref name="pageNumber"/> with what the options' profile makes of each, as data.
+    /// Line numbers are the rows a reader with the same profile records in <see cref="SourceRef.Row"/>, so a row of a
+    /// snapshot can be found (and highlighted) on its page.
+    /// </summary>
+    /// <remarks>
+    /// Section and block headers carry from page to page, so the profile's pages before <paramref name="pageNumber"/>
+    /// are interpreted first: a row's labels and fields are the ones the reader gives it.
+    /// </remarks>
+    /// <exception cref="CatalogEngineException">The document is not a readable PDF or has no such page.</exception>
+    public static PdfInspectedPage InspectPage(SourceDocument document, int pageNumber, PdfInspectOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        options ??= new PdfInspectOptions();
+        var profile = options.Profile is { } p ? PdfReader.RequirePdfProfile(p) : null;
+        var layoutOptions = LayoutOptions(profile, options);
+
+        using var layout = PdfLayoutDocument.Open(document);
+        if (pageNumber < 1 || pageNumber > layout.PageCount)
+        {
+            throw new CatalogEngineException(Invariant($"{document.FileName} has no page {pageNumber}; it has {layout.PageCount}."));
+        }
+
+        var interpreter = profile is null ? null : new PdfLineInterpreter(profile, document.FileName);
+        if (interpreter is not null)
+        {
+            foreach (var earlier in profile!.GetPageRange().Enumerate(layout.PageCount).Where(n => n < pageNumber))
+            {
+                foreach (var line in layout.ReadPage(earlier, layoutOptions).Lines)
+                {
+                    interpreter.Interpret(line);
+                }
+            }
+        }
+
+        var page = layout.ReadPage(pageNumber, layoutOptions);
+        var lines = page.Lines
+            .Select(line => interpreter?.Interpret(line) is { } outcome
+                ? new PdfInspectedLine(line, Label(outcome.Role), outcome.Fields, outcome.Problems)
+                : new PdfInspectedLine(line, null, NoFields, []))
+            .ToList();
+        return new PdfInspectedPage(page.Number, layout.PageCount, page.Width, page.Height, lines);
+    }
 
     /// <exception cref="CatalogEngineException">The document is not a readable PDF or no page is selected.</exception>
     public static void Write(SourceDocument document, PageRange pages, TextWriter output, PdfInspectOptions? options = null)
@@ -34,12 +121,7 @@ public static class PdfInspector
         options ??= new PdfInspectOptions();
 
         var profile = options.Profile is { } p ? PdfReader.RequirePdfProfile(p) : null;
-        var layoutOptions = profile is null ? PdfLayoutOptions.Default : PdfLayoutOptions.From(profile);
-        if (options.LineMergeTolerance is { } tolerance)
-        {
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tolerance);
-            layoutOptions = layoutOptions with { LineMergeTolerance = tolerance };
-        }
+        var layoutOptions = LayoutOptions(profile, options);
 
         using var layout = PdfLayoutDocument.Open(document);
         var selected = pages.Enumerate(layout.PageCount).ToList();
@@ -113,6 +195,18 @@ public static class PdfInspector
         {
             output.WriteLine($"{Indent}!! {problem.Severity.ToString().ToUpperInvariant()} {problem.Code}: {problem.Message}");
         }
+    }
+
+    private static PdfLayoutOptions LayoutOptions(PdfProfile? profile, PdfInspectOptions options)
+    {
+        var layoutOptions = profile is null ? PdfLayoutOptions.Default : PdfLayoutOptions.From(profile);
+        if (options.LineMergeTolerance is { } tolerance)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tolerance);
+            layoutOptions = layoutOptions with { LineMergeTolerance = tolerance };
+        }
+
+        return layoutOptions;
     }
 
     private static string Label(PdfLineRole role) => role switch

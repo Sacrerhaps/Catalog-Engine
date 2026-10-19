@@ -45,6 +45,13 @@ public sealed record JournalEntry
     /// <summary>True when the operation overrode optimistic-concurrency conflicts.</summary>
     public bool Forced { get; init; }
 
+    /// <summary>
+    /// The target's own id for this operation, when it keeps one: for a store reached through the Catalog Target API,
+    /// the receipt id of the change set (the store's journal entry). Set by the target as it records the entry; null
+    /// for targets that keep no journal of their own.
+    /// </summary>
+    public string? TargetReceiptId { get; init; }
+
     /// <summary>Source files of the snapshot the changes came from (for a rollback: those of the reverted entry).</summary>
     public IReadOnlyList<SourceFile> SourceFiles
     {

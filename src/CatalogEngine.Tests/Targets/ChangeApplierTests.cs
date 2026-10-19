@@ -259,10 +259,29 @@ public class ChangeApplierTests
     [Fact]
     public void Refuses_targets_that_hold_duplicate_keys()
     {
+        // The in-memory and JSON file targets keep one item per key; holding two, they refuse to write at all.
         var target = new InMemoryTarget(Catalog.Snapshot(Catalog.Item("NW 01", 1m), Catalog.Item("NW-01", 2m)));
         var changeSet = CatalogDiffer.Compare(CatalogSnapshot.Empty, Catalog.Snapshot(Catalog.Item("NW 02", 1m)));
         var error = Assert.Throws<CatalogEngineException>(() => Applier.Apply(target, changeSet, null, "a"));
-        Assert.Contains("not consistent", error.Message, StringComparison.Ordinal);
+        Assert.Contains("duplicate keys", error.Message, StringComparison.Ordinal);
+        Assert.Empty(target.GetJournal());
+    }
+
+    [Fact]
+    public void A_duplicate_key_in_a_store_blocks_only_changes_to_that_key()
+    {
+        // A store reached over an API can hold two items that fold into one catalog key. The diff blocks that key
+        // (KeyCollision); changes to every other key still apply, and a change to the duplicated key is refused.
+        var store = new TolerantTarget(Catalog.Snapshot(Catalog.Item("NW 01", 1m), Catalog.Item("NW-01", 2m), Catalog.Item("NW 02", 5m)));
+        var changeSet = CatalogDiffer.Compare(store.GetSnapshot(), Catalog.Snapshot(Catalog.Item("NW 01", 3m), Catalog.Item("NW 02", 6m)));
+        Assert.All(changeSet.Changes.Where(c => c.Key == "NW 01"), c => Assert.True(c.IsBlocked));
+
+        var entry = Applier.Apply(store, changeSet, null, "a");
+        Assert.All(entry.Changes, c => Assert.Equal("NW 02", c.Key));
+
+        var later = CatalogDiffer.Compare(CatalogSnapshot.Empty, Catalog.Snapshot(Catalog.Item("NW 01", 3m)));
+        var error = Assert.Throws<CatalogEngineException>(() => Applier.Apply(store, later, null, "a"));
+        Assert.Contains("NW 01 more than once", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -284,6 +303,18 @@ public class ChangeApplierTests
     }
 
     /// <summary>Simulates another writer committing between the engine's read and its write.</summary>
+    /// <summary>A store that holds whatever it holds, duplicates included, and records what it is asked to write.</summary>
+    private sealed class TolerantTarget(CatalogSnapshot snapshot) : ITarget
+    {
+        private readonly List<JournalEntry> _journal = [];
+
+        public CatalogSnapshot GetSnapshot() => snapshot;
+
+        public IReadOnlyList<JournalEntry> GetJournal() => _journal;
+
+        public void Apply(IReadOnlyList<Change> changes, JournalEntry entry) => _journal.Add(entry);
+    }
+
     private sealed class RacingTarget(InMemoryTarget inner) : ITarget
     {
         public CatalogSnapshot GetSnapshot() => inner.GetSnapshot();

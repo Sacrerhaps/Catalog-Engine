@@ -1,0 +1,50 @@
+@using System.Globalization
+@{
+    var workspace = ViewData["Workspace"] as Workspace;
+    var section = ViewData["Section"] as string;
+    var language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+    var here = Context.Request.Path + Context.Request.QueryString;
+}
+<!DOCTYPE html>
+<html lang="@language">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@(ViewData["Title"] is string title ? title + " · " : string.Empty)Catalog Engine Studio</title>
+    <link rel="stylesheet" href="~/css/studio.css" asp-append-version="true" />
+    <script src="~/js/studio.js" asp-append-version="true" defer></script>
+</head>
+<body>
+    <header class="top">
+        <a class="brand" href="/">Catalog Engine <span>Studio</span></a>
+        @if (workspace is not null)
+        {
+            <span class="crumb">/</span>
+            <a class="crumb ws" href="/w/@workspace.Id">@workspace.Name</a>
+            <nav class="tabs-nav">
+                <a href="/w/@workspace.Id" class="@(section == "imports" ? "on" : null)">@T["Imports"]</a>
+                <a href="/w/@workspace.Id/profiles" class="@(section == "profiles" ? "on" : null)">@T["Profiles"]</a>
+                <a href="/w/@workspace.Id/history" class="@(section == "history" ? "on" : null)">@T["History"]</a>
+                <a href="/w/@workspace.Id/settings" class="@(section == "settings" ? "on" : null)">@T["Settings"]</a>
+            </nav>
+        }
+        <span class="spacer"></span>
+        <nav class="lang" aria-label="@T["Language"]">
+            <a href="/culture/en?returnUrl=@Uri.EscapeDataString(here)" class="@(language == "en" ? "on" : null)" lang="en">EN</a>
+            <a href="/culture/tr?returnUrl=@Uri.EscapeDataString(here)" class="@(language == "tr" ? "on" : null)" lang="tr">TR</a>
+        </nav>
+    </header>
+    <main>
+        @if (TempData["Message"] is string message)
+        {
+            <p class="notice ok" role="status">@message</p>
+        }
+        @if (TempData["Error"] is string error)
+        {
+            <p class="notice bad" role="alert">@error</p>
+        }
+        @RenderBody()
+    </main>
+    <footer>@T["Catalog Engine Studio runs on this computer; stores are reached only through the Catalog Target API."]</footer>
+</body>
+</html>
