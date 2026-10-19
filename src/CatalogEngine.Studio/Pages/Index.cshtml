@@ -48,9 +48,12 @@
             <label class="inline"><input type="radio" asp-for="Input.Kind" value="@WorkspaceKind.JsonFile" /> @T["A JSON file target in Studio's data folder (for trials)"]</label>
             <label>@T["Target API base URL"] <input asp-for="Input.ApiUrl" placeholder="https://store.example/api/catalog/v1" /></label>
             <label>@T["API key"] <input asp-for="Input.ApiKey" type="password" autocomplete="off" /></label>
-            <label>@T["Starting catalog for a JSON file target (optional snapshot .json)"] <input type="file" name="seed" accept=".json,application/json" /></label>
         </fieldset>
-        <label>@T["Price jump threshold (%)"] <input asp-for="Input.PriceJump" inputmode="decimal" /></label>
+        <details>
+            <summary>@T["Advanced"]</summary>
+            <label>@T["Starting catalog for a JSON file target (optional snapshot .json)"] <input type="file" name="seed" accept=".json,application/json" /></label>
+            <label>@T["Price jump threshold (%)"] <input asp-for="Input.PriceJump" inputmode="decimal" /></label>
+        </details>
         <button type="submit">@T["Create workspace"]</button>
     </form>
 </details>

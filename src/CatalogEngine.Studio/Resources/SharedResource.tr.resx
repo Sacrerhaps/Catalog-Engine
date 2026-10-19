@@ -4,85 +4,85 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
-  <data name="A JSON file target in Studio's data folder (for trials)" xml:space="preserve"><value>Studio veri klasöründe bir JSON dosya hedefi (denemeler için)</value></data>
+  <data name="A JSON file target in Studio's data folder (for trials)" xml:space="preserve"><value>Deneme mağazası (bu bilgisayarda bir dosya)</value></data>
   <data name="A person set this value by hand in the store; applying overwrites it." xml:space="preserve"><value>Bu değer mağazada elle ayarlanmış; uygularsan üzerine yazılır.</value></data>
   <data name="A price disappears from the item." xml:space="preserve"><value>Üründen bir fiyat kalkıyor.</value></data>
-  <data name="A profile tells the reader how one supplier's price list is laid out. The JSON format is described in the Catalog Engine README." xml:space="preserve"><value>Profil, okuyucuya bir tedarikçinin fiyat listesinin nasıl düzenlendiğini anlatır. JSON biçimi Catalog Engine README dosyasında açıklanır.</value></data>
-  <data name="A profile with the same name replaces the existing one." xml:space="preserve"><value>Aynı adlı bir profil mevcut olanın yerine geçer.</value></data>
-  <data name="A store that serves the Catalog Target API" xml:space="preserve"><value>Catalog Target API sunan bir mağaza</value></data>
-  <data name="A workspace is one store: its connection, its supplier profiles, its imports and its history." xml:space="preserve"><value>Her çalışma alanı bir mağazadır: bağlantısı, tedarikçi profilleri, içe aktarmaları ve geçmişi.</value></data>
-  <data name="Add a supplier profile first: it tells the reader where codes, names and prices are." xml:space="preserve"><value>Önce bir tedarikçi profili ekle: okuyucuya kodların, adların ve fiyatların nerede olduğunu söyler.</value></data>
+  <data name="A profile tells the reader how one supplier's price list is laid out. The JSON format is described in the Catalog Engine README." xml:space="preserve"><value>Liste şablonu, programa bir tedarikçinin fiyat listesinde kodun, adın ve fiyatların nerede durduğunu anlatır. Her tedarikçi için bir kez hazırlanır; JSON biçimi Catalog Engine README dosyasında anlatılır.</value></data>
+  <data name="A profile with the same name replaces the existing one." xml:space="preserve"><value>Aynı adlı şablon eskisinin yerine geçer.</value></data>
+  <data name="A store that serves the Catalog Target API" xml:space="preserve"><value>Gerçek mağaza (Catalog Target API ile bağlanır)</value></data>
+  <data name="A workspace is one store: its connection, its supplier profiles, its imports and its history." xml:space="preserve"><value>Fiyatlarını güncellediğin her mağaza burada bir kart. Birini aç ve yeni fiyat listesini yükle.</value></data>
+  <data name="Add a supplier profile first: it tells the reader where codes, names and prices are." xml:space="preserve"><value>Önce bu tedarikçi için bir liste şablonu ekle: programa kodların, adların ve fiyatların nerede olduğunu söyler.</value></data>
   <data name="All entries" xml:space="preserve"><value>Tüm kayıtlar</value></data>
   <data name="Any flag or none" xml:space="preserve"><value>Tüm değişiklikler</value></data>
   <data name="API key" xml:space="preserve"><value>API anahtarı</value></data>
   <data name="Applied" xml:space="preserve"><value>Uygulandı</value></data>
-  <data name="Applied {0} change(s) to {1} item(s). Journal entry {2}." xml:space="preserve"><value>{1} ürüne {0} değişiklik uygulandı. Günlük kaydı {2}.</value></data>
-  <data name="Apply" xml:space="preserve"><value>Uygula</value></data>
+  <data name="Applied {0} change(s) to {1} item(s). Journal entry {2}." xml:space="preserve"><value>{1} ürüne {0} değişiklik uygulandı (kayıt {2}).</value></data>
+  <data name="Apply" xml:space="preserve"><value>Onayla</value></data>
   <data name="Apply selected" xml:space="preserve"><value>Seçilenleri uygula</value></data>
   <data name="Apply the selected changes to the store?" xml:space="preserve"><value>Seçili değişiklikler mağazaya uygulansın mı?</value></data>
-  <data name="Back to the read summary" xml:space="preserve"><value>Okuma özetine dön</value></data>
-  <data name="Back to the review" xml:space="preserve"><value>İncelemeye dön</value></data>
+  <data name="Back to the read summary" xml:space="preserve"><value>Yüklenen listeye dön</value></data>
+  <data name="Back to the review" xml:space="preserve"><value>Kontrol ekranına dön</value></data>
   <data name="blocked changes" xml:space="preserve"><value>engellenen</value></data>
   <data name="blocks" xml:space="preserve"><value>durdurur</value></data>
   <data name="By" xml:space="preserve"><value>Yapan</value></data>
   <data name="bytes" xml:space="preserve"><value>bayt</value></data>
-  <data name="Catalog Engine Studio runs on this computer; stores are reached only through the Catalog Target API." xml:space="preserve"><value>Catalog Engine Studio bu bilgisayarda çalışır; mağazalara yalnızca Catalog Target API üzerinden ulaşılır.</value></data>
+  <data name="Catalog Engine Studio runs on this computer; stores are reached only through the Catalog Target API." xml:space="preserve"><value>Studio bu bilgisayarda çalışır; mağazalara yalnız kendi bağlantıları üzerinden ulaşır.</value></data>
   <data name="Changed" xml:space="preserve"><value>Değişen</value></data>
   <data name="Changes" xml:space="preserve"><value>Değişiklikler</value></data>
   <data name="Changes are checked against the store's current values; if anything changed there since the comparison, nothing is applied." xml:space="preserve"><value>Değişiklikler mağazanın güncel değerleriyle karşılaştırılır; karşılaştırmadan sonra orada bir şey değiştiyse hiçbir şey uygulanmaz.</value></data>
   <data name="Choose a PDF file." xml:space="preserve"><value>Bir PDF dosyası seç.</value></data>
   <data name="Choose a price list file." xml:space="preserve"><value>Bir fiyat listesi dosyası seç.</value></data>
-  <data name="Choose a profile file or paste its JSON." xml:space="preserve"><value>Bir profil dosyası seç ya da JSON'unu yapıştır.</value></data>
-  <data name="Choose a profile." xml:space="preserve"><value>Bir profil seç.</value></data>
+  <data name="Choose a profile file or paste its JSON." xml:space="preserve"><value>Bir şablon dosyası seç ya da JSON'unu yapıştır.</value></data>
+  <data name="Choose a profile." xml:space="preserve"><value>Bir liste şablonu seç.</value></data>
   <data name="Clear all shown" xml:space="preserve"><value>Görünenlerin seçimini kaldır</value></data>
   <data name="Code" xml:space="preserve"><value>Kod</value></data>
   <data name="Codes that appear more than once are errors, but they do not stop the review: their changes are shown as blocked and cannot be applied." xml:space="preserve"><value>Birden fazla geçen kodlar hatadır ama incelemeyi durdurmaz: değişiklikleri engellenmiş olarak gösterilir ve uygulanamaz.</value></data>
-  <data name="Compare with the store" xml:space="preserve"><value>Mağazayla karşılaştır</value></data>
-  <data name="Compare with the store again" xml:space="preserve"><value>Mağazayla yeniden karşılaştır</value></data>
+  <data name="Compare with the store" xml:space="preserve"><value>Mağazadaki fiyatlarla karşılaştır</value></data>
+  <data name="Compare with the store again" xml:space="preserve"><value>Yeniden karşılaştır</value></data>
   <data name="Compared with the store again." xml:space="preserve"><value>Mağazayla yeniden karşılaştırıldı.</value></data>
   <data name="Compared {0}" xml:space="preserve"><value>Karşılaştırma: {0}</value></data>
   <data name="Connected" xml:space="preserve"><value>Bağlandı</value></data>
   <data name="Connection failed" xml:space="preserve"><value>Bağlantı kurulamadı</value></data>
-  <data name="Create workspace" xml:space="preserve"><value>Çalışma alanı oluştur</value></data>
+  <data name="Create workspace" xml:space="preserve"><value>Mağaza ekle</value></data>
   <data name="Currency" xml:space="preserve"><value>Para birimi</value></data>
   <data name="Currency change" xml:space="preserve"><value>Para birimi değişikliği</value></data>
   <data name="Delete" xml:space="preserve"><value>Sil</value></data>
-  <data name="Delete profile '{0}'?" xml:space="preserve"><value>'{0}' profili silinsin mi?</value></data>
-  <data name="Delete this workspace" xml:space="preserve"><value>Bu çalışma alanını sil</value></data>
-  <data name="Deletes Studio's profiles, imports and history of this workspace. The store itself is not changed, but its history can then no longer be rolled back from Studio." xml:space="preserve"><value>Studio'da bu çalışma alanına ait profilleri, içe aktarmaları ve geçmişi siler. Mağazanın kendisi değişmez ama geçmişi artık Studio'dan geri alınamaz.</value></data>
+  <data name="Delete profile '{0}'?" xml:space="preserve"><value>'{0}' şablonu silinsin mi?</value></data>
+  <data name="Delete this workspace" xml:space="preserve"><value>Bu mağazayı Studio'dan kaldır</value></data>
+  <data name="Deletes Studio's profiles, imports and history of this workspace. The store itself is not changed, but its history can then no longer be rolled back from Studio." xml:space="preserve"><value>Studio'daki şablonları, yüklenen listeleri ve geçmişi siler. Mağazanın kendisi değişmez, ama bu geçmiş artık Studio'dan geri alınamaz.</value></data>
   <data name="Demo" xml:space="preserve"><value>Demo</value></data>
   <data name="Description" xml:space="preserve"><value>Açıklama</value></data>
   <data name="Enter the API key the store issued." xml:space="preserve"><value>Mağazanın verdiği API anahtarını gir.</value></data>
   <data name="Entry" xml:space="preserve"><value>Kayıt</value></data>
   <data name="Error" xml:space="preserve"><value>Hata</value></data>
   <data name="Errors" xml:space="preserve"><value>Hatalar</value></data>
-  <data name="Every apply and rollback, newest first. A rollback applies the exact inverse of an entry, and refuses if the store changed those values since." xml:space="preserve"><value>Her uygulama ve geri alma, en yenisi en üstte. Geri alma bir kaydın tam tersini uygular; o değerler mağazada sonradan değiştiyse reddeder.</value></data>
-  <data name="Every rebuilt line of the page, boxed and labelled with what the profile makes of it. Row numbers are the rows a read records, so a profile can be tuned until each line gets the right label." xml:space="preserve"><value>Sayfanın yeniden kurulan her satırı bir kutu içinde ve profilin ondan ne anladığıyla etiketli. Satır numaraları okumanın kaydettiği satırlardır; her satır doğru etiketi alana kadar profil ayarlanabilir.</value></data>
+  <data name="Every apply and rollback, newest first. A rollback applies the exact inverse of an entry, and refuses if the store changed those values since." xml:space="preserve"><value>Mağazaya yapılan her onay ve geri alma, en yenisi üstte. Geri al, o kaydın değiştirdiği değerleri eski haline döndürür; o değerler sonradan mağazada değiştiyse dokunmaz.</value></data>
+  <data name="Every rebuilt line of the page, boxed and labelled with what the profile makes of it. Row numbers are the rows a read records, so a profile can be tuned until each line gets the right label." xml:space="preserve"><value>Sayfanın her satırı bir kutu içinde ve şablonun onu nasıl anladığıyla etiketli (ürün satırı, başlık, atlandı...). Her satır doğru etiketi alana kadar şablon ayarlanır.</value></data>
   <data name="expected {0}, found {1}" xml:space="preserve"><value>beklenen {0}, bulunan {1}</value></data>
   <data name="Field" xml:space="preserve"><value>Alan</value></data>
   <data name="field changes in {0} items" xml:space="preserve"><value>alan değişikliği, {0} üründe</value></data>
   <data name="File" xml:space="preserve"><value>Dosya</value></data>
-  <data name="Filter by key, name or field" xml:space="preserve"><value>Anahtar, ad ya da alana göre süz</value></data>
-  <data name="Flag" xml:space="preserve"><value>İşaret</value></data>
-  <data name="Flagged" xml:space="preserve"><value>İşaretli</value></data>
-  <data name="flagged changes" xml:space="preserve"><value>işaretli</value></data>
-  <data name="Flags" xml:space="preserve"><value>İşaretler</value></data>
+  <data name="Filter by key, name or field" xml:space="preserve"><value>Kod, ad ya da alana göre ara</value></data>
+  <data name="Flag" xml:space="preserve"><value>Dikkat</value></data>
+  <data name="Flagged" xml:space="preserve"><value>Dikkat isteyen</value></data>
+  <data name="flagged changes" xml:space="preserve"><value>dikkat isteyen</value></data>
+  <data name="Flags" xml:space="preserve"><value>Dikkat</value></data>
   <data name="forced" xml:space="preserve"><value>zorlandı</value></data>
-  <data name="Give the workspace a name." xml:space="preserve"><value>Çalışma alanına bir ad ver.</value></data>
+  <data name="Give the workspace a name." xml:space="preserve"><value>Mağazaya bir ad ver.</value></data>
   <data name="History" xml:space="preserve"><value>Geçmiş</value></data>
-  <data name="import #{0}" xml:space="preserve"><value>içe aktarma #{0}</value></data>
-  <data name="Imports" xml:space="preserve"><value>İçe aktarmalar</value></data>
+  <data name="import #{0}" xml:space="preserve"><value>liste #{0}</value></data>
+  <data name="Imports" xml:space="preserve"><value>Fiyat listeleri</value></data>
   <data name="in effect" xml:space="preserve"><value>geçerli</value></data>
   <data name="Info" xml:space="preserve"><value>Bilgi</value></data>
-  <data name="Inspect a PDF" xml:space="preserve"><value>PDF incele</value></data>
-  <data name="Inspection is for PDF profiles." xml:space="preserve"><value>İnceleme yalnızca PDF profilleri içindir.</value></data>
+  <data name="Inspect a PDF" xml:space="preserve"><value>PDF'te dene</value></data>
+  <data name="Inspection is for PDF profiles." xml:space="preserve"><value>İnceleme yalnızca PDF şablonları içindir.</value></data>
   <data name="Item" xml:space="preserve"><value>Ürün</value></data>
   <data name="Item removed" xml:space="preserve"><value>Ürün kaldırılıyor</value></data>
   <data name="Items" xml:space="preserve"><value>Ürünler</value></data>
-  <data name="Items read" xml:space="preserve"><value>Okunan ürünler</value></data>
-  <data name="Journal entry" xml:space="preserve"><value>Günlük kaydı</value></data>
-  <data name="JSON file target in Studio's data folder" xml:space="preserve"><value>Studio veri klasöründe JSON dosya hedefi</value></data>
-  <data name="Key" xml:space="preserve"><value>Anahtar</value></data>
+  <data name="Items read" xml:space="preserve"><value>Listeden okunan ürünler</value></data>
+  <data name="Journal entry" xml:space="preserve"><value>Kayıt</value></data>
+  <data name="JSON file target in Studio's data folder" xml:space="preserve"><value>Deneme mağazası (bu bilgisayarda bir dosya)</value></data>
+  <data name="Key" xml:space="preserve"><value>Ürün kodu</value></data>
   <data name="Key collision" xml:space="preserve"><value>Kod çakışması</value></data>
   <data name="Kind" xml:space="preserve"><value>Biçim</value></data>
   <data name="Label" xml:space="preserve"><value>Etiket</value></data>
@@ -94,16 +94,16 @@
   <data name="Missing price" xml:space="preserve"><value>Eksik fiyat</value></data>
   <data name="Name" xml:space="preserve"><value>Ad</value></data>
   <data name="New" xml:space="preserve"><value>Yeni</value></data>
-  <data name="New import" xml:space="preserve"><value>Yeni içe aktarma</value></data>
+  <data name="New import" xml:space="preserve"><value>Yeni fiyat listesi yükle</value></data>
   <data name="New item" xml:space="preserve"><value>Yeni ürün</value></data>
   <data name="new items" xml:space="preserve"><value>yeni</value></data>
-  <data name="New workspace" xml:space="preserve"><value>Yeni çalışma alanı</value></data>
+  <data name="New workspace" xml:space="preserve"><value>Yeni mağaza</value></data>
   <data name="Next page" xml:space="preserve"><value>Sonraki sayfa</value></data>
   <data name="No change matches the filter." xml:space="preserve"><value>Süzgece uyan değişiklik yok.</value></data>
-  <data name="No flag" xml:space="preserve"><value>İşaretsiz</value></data>
-  <data name="No imports yet." xml:space="preserve"><value>Henüz içe aktarma yok.</value></data>
-  <data name="No profiles yet." xml:space="preserve"><value>Henüz profil yok.</value></data>
-  <data name="No workspaces yet." xml:space="preserve"><value>Henüz çalışma alanı yok.</value></data>
+  <data name="No flag" xml:space="preserve"><value>Sorunsuz</value></data>
+  <data name="No imports yet." xml:space="preserve"><value>Henüz fiyat listesi yüklenmedi.</value></data>
+  <data name="No profiles yet." xml:space="preserve"><value>Henüz şablon yok.</value></data>
+  <data name="No workspaces yet." xml:space="preserve"><value>Henüz mağaza yok.</value></data>
   <data name="Nothing has been applied to this store from Studio yet." xml:space="preserve"><value>Bu mağazaya Studio'dan henüz bir şey uygulanmadı.</value></data>
   <data name="Nothing was applied: the store changed since the comparison. Compare again to review the current differences." xml:space="preserve"><value>Hiçbir şey uygulanmadı: karşılaştırmadan sonra mağaza değişti. Güncel farkları görmek için yeniden karşılaştır.</value></data>
   <data name="Nothing was applied: {0}" xml:space="preserve"><value>Hiçbir şey uygulanmadı: {0}</value></data>
@@ -111,10 +111,10 @@
   <data name="Nothing was rolled back: {0}" xml:space="preserve"><value>Hiçbir şey geri alınmadı: {0}</value></data>
   <data name="off the catalog" xml:space="preserve"><value>katalogdan çıkar</value></data>
   <data name="Old" xml:space="preserve"><value>Eski</value></data>
-  <data name="Open the review" xml:space="preserve"><value>İncelemeyi aç</value></data>
+  <data name="Open the review" xml:space="preserve"><value>Kontrol ekranını aç</value></data>
   <data name="Operation" xml:space="preserve"><value>İşlem</value></data>
   <data name="or paste the JSON" xml:space="preserve"><value>ya da JSON'u yapıştır</value></data>
-  <data name="Or read one of the bundled Northwind samples with its profile:" xml:space="preserve"><value>Ya da paketteki Northwind örneklerinden birini kendi profiliyle oku:</value></data>
+  <data name="Or read one of the bundled Northwind samples with its profile:" xml:space="preserve"><value>Ya da denemek için hazır örnek listelerden birini yükle:</value></data>
   <data name="or upload a PDF" xml:space="preserve"><value>ya da bir PDF yükle</value></data>
   <data name="Page" xml:space="preserve"><value>Sayfa</value></data>
   <data name="Page {0}" xml:space="preserve"><value>Sayfa {0}</value></data>
@@ -128,37 +128,56 @@
   <data name="Prices" xml:space="preserve"><value>Fiyatlar</value></data>
   <data name="Probably the same product with a reformatted code; review it together with its other half." xml:space="preserve"><value>Büyük ihtimalle kodu yeniden biçimlendirilmiş aynı ürün; diğer yarısıyla birlikte incele.</value></data>
   <data name="Problems" xml:space="preserve"><value>Sorunlar</value></data>
-  <data name="Profile" xml:space="preserve"><value>Profil</value></data>
-  <data name="Profile '{0}' deleted. Imports keep the copy they were read with." xml:space="preserve"><value>'{0}' profili silindi. İçe aktarmalar okundukları kopyayı saklar.</value></data>
-  <data name="Profile '{0}' saved." xml:space="preserve"><value>'{0}' profili kaydedildi.</value></data>
-  <data name="Profile file (.json)" xml:space="preserve"><value>Profil dosyası (.json)</value></data>
-  <data name="Profiles" xml:space="preserve"><value>Profiller</value></data>
-  <data name="Read" xml:space="preserve"><value>Oku</value></data>
-  <data name="Read by" xml:space="preserve"><value>Okuyan</value></data>
-  <data name="Read the file" xml:space="preserve"><value>Dosyayı oku</value></data>
-  <data name="Read, not compared" xml:space="preserve"><value>Okundu, karşılaştırılmadı</value></data>
-  <data name="Ready for review" xml:space="preserve"><value>İncelemeye hazır</value></data>
+  <data name="Profile" xml:space="preserve"><value>Liste şablonu</value></data>
+  <data name="Profile '{0}' deleted. Imports keep the copy they were read with." xml:space="preserve"><value>'{0}' şablonu silindi. Yüklenen listeler okundukları kopyayı saklar.</value></data>
+  <data name="Profile '{0}' saved." xml:space="preserve"><value>'{0}' şablonu kaydedildi.</value></data>
+  <data name="Profile file (.json)" xml:space="preserve"><value>Şablon dosyası (.json)</value></data>
+  <data name="Profiles" xml:space="preserve"><value>Liste şablonları</value></data>
+  <data name="Read" xml:space="preserve"><value>Yükle</value></data>
+  <data name="Read by" xml:space="preserve"><value>Yükleyen</value></data>
+  <data name="Read the file" xml:space="preserve"><value>Yükle ve karşılaştır</value></data>
+  <data name="Read, not compared" xml:space="preserve"><value>Yüklendi, karşılaştırılmadı</value></data>
+  <data name="Ready for review" xml:space="preserve"><value>Kontrol bekliyor</value></data>
   <data name="Removal" xml:space="preserve"><value>Kaldırma</value></data>
   <data name="Removed" xml:space="preserve"><value>Kaldırılan</value></data>
   <data name="removed items" xml:space="preserve"><value>kaldırılan</value></data>
   <data name="Request" xml:space="preserve"><value>İstek</value></data>
   <data name="reverts {0}" xml:space="preserve"><value>{0} kaydını geri alır</value></data>
-  <data name="Review" xml:space="preserve"><value>İncele</value></data>
+  <data name="Review" xml:space="preserve"><value>Kontrol et</value></data>
   <data name="Roll back" xml:space="preserve"><value>Geri al</value></data>
   <data name="Roll back {0}?" xml:space="preserve"><value>{0} geri alınsın mı?</value></data>
   <data name="Rolled back" xml:space="preserve"><value>Geri alındı</value></data>
   <data name="rolled back by {0}" xml:space="preserve"><value>{0} ile geri alındı</value></data>
-  <data name="Rolled back {0}: {1} change(s) reverted. Journal entry {2}." xml:space="preserve"><value>{0} geri alındı: {1} değişiklik geri çevrildi. Günlük kaydı {2}.</value></data>
+  <data name="Rolled back {0}: {1} change(s) reverted. Journal entry {2}." xml:space="preserve"><value>{0} geri alındı: {1} değişiklik eski haline döndü (kayıt {2}).</value></data>
   <data name="Row" xml:space="preserve"><value>Satır</value></data>
   <data name="Row {0} of {1}" xml:space="preserve"><value>{1}, satır {0}</value></data>
   <data name="Row {0} was not found on page {1}." xml:space="preserve"><value>{1}. sayfada {0}. satır bulunamadı.</value></data>
+  <data name="page {0}, row {1}" xml:space="preserve"><value>sayfa {0}, satır {1}</value></data>
+  <data name="row {0}" xml:space="preserve"><value>satır {0}</value></data>
+  <data name="Product row" xml:space="preserve"><value>Ürün satırı</value></data>
+  <data name="Product row without a price" xml:space="preserve"><value>Fiyatı olmayan ürün satırı</value></data>
+  <data name="Series heading" xml:space="preserve"><value>Seri başlığı</value></data>
+  <data name="Group heading" xml:space="preserve"><value>Grup başlığı</value></data>
+  <data name="Skipped by a rule of the template" xml:space="preserve"><value>Şablondaki bir kural gereği atlandı</value></data>
+  <data name="Could not be read" xml:space="preserve"><value>Okunamadı</value></data>
+  <data name="Ignored" xml:space="preserve"><value>Yok sayıldı</value></data>
+  <data name="Plain text" xml:space="preserve"><value>Düz metin</value></data>
+  <data name="Where is this in the price list?" xml:space="preserve"><value>Bu satır fiyat listesinde nerede?</value></data>
+  <data name="The row in the yellow frame is the row the program read. If the figures below match it, the read is right." xml:space="preserve"><value>Sarı çerçeveli satır, programın okuduğu satır. Aşağıdaki bilgiler o satırla tutuyorsa okuma doğru.</value></data>
+  <data name="Raw text of the row" xml:space="preserve"><value>Satırın ham metni</value></data>
+  <data name="What the program read from the price list. If something could not be read, it is listed under Problems." xml:space="preserve"><value>Programın fiyat listesinden okudukları. Okunamayan bir şey varsa Sorunlar başlığında yazar.</value></data>
+  <data name="The price list was read but not compared with the store: {0}" xml:space="preserve"><value>Fiyat listesi okundu ama mağazayla karşılaştırılamadı: {0}</value></data>
+  <data name="Upload the supplier's new price list. The program reads it, compares it with the store's prices and shows what changes. Nothing changes in the store until you approve it." xml:space="preserve"><value>Tedarikçinin yeni fiyat listesini yükle. Program listeyi okur, mağazadaki fiyatlarla karşılaştırır ve neyin değiştiğini gösterir. Sen onaylamadan mağazada hiçbir şey değişmez.</value></data>
+  <data name="Advanced" xml:space="preserve"><value>Gelişmiş</value></data>
+  <data name="The change" xml:space="preserve"><value>Değişiklik</value></data>
+  <data name="Read from the row" xml:space="preserve"><value>Satırdan okunanlar</value></data>
   <data name="Save" xml:space="preserve"><value>Kaydet</value></data>
-  <data name="Edit the JSON and save it. A profile saved under a new name is added next to this one." xml:space="preserve"><value>JSON'u düzenleyip kaydet. Başka bir adla kaydedilen profil bunun yanına eklenir.</value></data>
+  <data name="Edit the JSON and save it. A profile saved under a new name is added next to this one." xml:space="preserve"><value>JSON'u düzenleyip kaydet. Başka bir adla kaydedilen şablon bunun yanına eklenir.</value></data>
   <data name="Nothing was applied: the comparison was refreshed since this page was opened. Review the current differences and apply again." xml:space="preserve"><value>Hiçbir şey uygulanmadı: bu sayfa açıldıktan sonra karşılaştırma yenilendi. Güncel farkları inceleyip yeniden uygula.</value></data>
-  <data name="This workspace has a history with the store at {0}, so its address cannot change. Create a new workspace for another store." xml:space="preserve"><value>Bu çalışma alanının {0} adresindeki mağazayla geçmişi var, bu yüzden adresi değişemez. Başka bir mağaza için yeni bir çalışma alanı oluştur.</value></data>
+  <data name="This workspace has a history with the store at {0}, so its address cannot change. Create a new workspace for another store." xml:space="preserve"><value>Bu mağazanın {0} adresiyle geçmişi var, bu yüzden adresi değişemez. Başka bir mağaza için yeni mağaza ekle.</value></data>
   <data name="Enter the store's API key again when its address changes." xml:space="preserve"><value>Mağazanın adresi değişince API anahtarını yeniden gir.</value></data>
   <data name="Choose how Studio reaches the store." xml:space="preserve"><value>Studio'nun mağazaya nasıl ulaşacağını seç.</value></data>
-  <data name="Save profile" xml:space="preserve"><value>Profili kaydet</value></data>
+  <data name="Save profile" xml:space="preserve"><value>Şablonu kaydet</value></data>
   <data name="Select" xml:space="preserve"><value>Seç</value></data>
   <data name="Select all shown" xml:space="preserve"><value>Görünenlerin hepsini seç</value></data>
   <data name="Select {0} {1}" xml:space="preserve"><value>{0} {1} seç</value></data>
@@ -169,15 +188,15 @@
   <data name="Show" xml:space="preserve"><value>Göster</value></data>
   <data name="Size" xml:space="preserve"><value>Punto</value></data>
   <data name="Something went wrong" xml:space="preserve"><value>Bir şeyler ters gitti</value></data>
-  <data name="Source" xml:space="preserve"><value>Kaynak</value></data>
+  <data name="Source" xml:space="preserve"><value>Listedeki yeri</value></data>
   <data name="Source files" xml:space="preserve"><value>Kaynak dosyalar</value></data>
   <data name="Started" xml:space="preserve"><value>Başlangıç</value></data>
-  <data name="Starting catalog for a JSON file target (optional snapshot .json)" xml:space="preserve"><value>JSON dosya hedefi için başlangıç kataloğu (isteğe bağlı, anlık görüntü .json)</value></data>
+  <data name="Starting catalog for a JSON file target (optional snapshot .json)" xml:space="preserve"><value>Deneme mağazasının başlangıç kataloğu (isteğe bağlı, .json)</value></data>
   <data name="Status" xml:space="preserve"><value>Durum</value></data>
-  <data name="Store connection" xml:space="preserve"><value>Mağaza bağlantısı</value></data>
+  <data name="Store connection" xml:space="preserve"><value>Mağazaya nasıl bağlanılacak</value></data>
   <data name="Store receipt" xml:space="preserve"><value>Mağaza makbuzu</value></data>
-  <data name="Target API" xml:space="preserve"><value>Target API</value></data>
-  <data name="Target API base URL" xml:space="preserve"><value>Target API temel adresi</value></data>
+  <data name="Target API" xml:space="preserve"><value>Gerçek mağaza</value></data>
+  <data name="Target API base URL" xml:space="preserve"><value>Mağazanın API adresi</value></data>
   <data name="Test the connection" xml:space="preserve"><value>Bağlantıyı sına</value></data>
   <data name="Text and fields" xml:space="preserve"><value>Metin ve alanlar</value></data>
   <data name="The code appears more than once, so this change cannot be applied. Fix the file or the profile." xml:space="preserve"><value>Bu kod birden fazla kez geçiyor, bu yüzden değişiklik uygulanamaz. Dosyayı ya da profili düzelt.</value></data>
@@ -185,13 +204,13 @@
   <data name="The item is missing from the price list. A row the reader skipped looks the same, so check before removing. A Target API store deactivates removed items; it deletes nothing." xml:space="preserve"><value>Ürün fiyat listesinde yok. Okuyucunun atladığı bir satır da aynı görünür, kaldırmadan önce kontrol et. Target API mağazası kaldırılan ürünü pasife alır, hiçbir şey silmez.</value></data>
   <data name="The item's currency changes; its currency and price changes are applied together or not at all." xml:space="preserve"><value>Ürünün para birimi değişiyor; para birimi ve fiyat değişiklikleri ya birlikte uygulanır ya hiç uygulanmaz.</value></data>
   <data name="The new item has no price." xml:space="preserve"><value>Yeni ürünün fiyatı yok.</value></data>
-  <data name="The PDF shows every kind of review item against the demo store. The workbook and the CSV are priced in another currency, and both repeat one code, so they show currency changes and a blocked key." xml:space="preserve"><value>PDF, demo mağazaya karşı her tür inceleme kalemini gösterir. Excel ve CSV başka bir para biriminde fiyatlı ve ikisi de bir kodu tekrarlıyor; bu yüzden para birimi değişikliklerini ve engellenmiş bir anahtarı gösterir.</value></data>
+  <data name="The PDF shows every kind of review item against the demo store. The workbook and the CSV are priced in another currency, and both repeat one code, so they show currency changes and a blocked key." xml:space="preserve"><value>PDF örneği her türden değişikliği gösterir. Excel ve CSV örnekleri başka para biriminde ve bir kodu iki kez içeriyor; para birimi değişikliğini ve engellenen satırı görmek için onları dene.</value></data>
   <data name="The price is zero, which is almost always a reading error." xml:space="preserve"><value>Fiyat sıfır; bu neredeyse her zaman bir okuma hatasıdır.</value></data>
   <data name="The price jump threshold must be a number of percent, 0 or more." xml:space="preserve"><value>Fiyat sıçraması eşiği 0 ya da daha büyük bir yüzde olmalı.</value></data>
   <data name="The price moves by more than the {0}% threshold." xml:space="preserve"><value>Fiyat %{0} eşiğinden fazla değişiyor.</value></data>
   <data name="The price moves by {0}, more than the {1}% threshold." xml:space="preserve"><value>Fiyat {0} değişiyor; bu, %{1} eşiğinin üzerinde.</value></data>
-  <data name="The profile is not valid:" xml:space="preserve"><value>Profil geçerli değil:</value></data>
-  <data name="The read has errors that stop the review: a row the reader rejected is missing, and a missing row would look like a removed product. Fix the file or the profile and read it again." xml:space="preserve"><value>Okumada incelemeyi durduran hatalar var: okuyucunun reddettiği bir satır eksik ve eksik bir satır kaldırılmış bir ürün gibi görünür. Dosyayı ya da profili düzeltip yeniden oku.</value></data>
+  <data name="The profile is not valid:" xml:space="preserve"><value>Şablon geçerli değil:</value></data>
+  <data name="The read has errors that stop the review: a row the reader rejected is missing, and a missing row would look like a removed product. Fix the file or the profile and read it again." xml:space="preserve"><value>Listede okunamayan satırlar var, bu yüzden karşılaştırma yapılamaz: okunamayan bir ürün mağazadan kalkıyormuş gibi görünürdü. Dosyayı ya da şablonu düzeltip yeniden yükle.</value></data>
   <data name="The reader kept no raw text for this row." xml:space="preserve"><value>Okuyucu bu satırın ham metnini saklamamış.</value></data>
   <data name="The reader reported no problems." xml:space="preserve"><value>Okuyucu hiçbir sorun bildirmedi.</value></data>
   <data name="The request could not be completed. Nothing was applied by it; the details are in Studio's log." xml:space="preserve"><value>İstek tamamlanamadı. Bu istekle hiçbir şey uygulanmadı; ayrıntılar Studio günlüğünde.</value></data>
@@ -201,22 +220,22 @@
   <data name="The store protects this item's listing; a person set it by hand." xml:space="preserve"><value>Mağaza bu ürünün yayın durumunu koruyor; biri elle ayarlamış.</value></data>
   <data name="The Target API base URL must be an absolute HTTPS URL (plain HTTP only on localhost)." xml:space="preserve"><value>Target API temel adresi tam bir HTTPS adresi olmalı (düz HTTP yalnızca localhost'ta).</value></data>
   <data name="This value does not come from the imported file (it is the store's own value), so there is no row to show." xml:space="preserve"><value>Bu değer içe aktarılan dosyadan gelmiyor (mağazanın kendi değeri), bu yüzden gösterilecek satır yok.</value></data>
-  <data name="This workspace has no profile named '{0}'." xml:space="preserve"><value>Bu çalışma alanında '{0}' adlı profil yok.</value></data>
+  <data name="This workspace has no profile named '{0}'." xml:space="preserve"><value>Bu mağazada '{0}' adlı şablon yok.</value></data>
   <data name="Type" xml:space="preserve"><value>Tür</value></data>
-  <data name="Type the workspace's name" xml:space="preserve"><value>Çalışma alanının adını yaz</value></data>
-  <data name="Type the workspace's name to delete it." xml:space="preserve"><value>Silmek için çalışma alanının adını yaz.</value></data>
+  <data name="Type the workspace's name" xml:space="preserve"><value>Mağazanın adını yaz</value></data>
+  <data name="Type the workspace's name to delete it." xml:space="preserve"><value>Kaldırmak için mağazanın adını yaz.</value></data>
   <data name="unchanged items" xml:space="preserve"><value>değişmeyen</value></data>
-  <data name="Unflagged changes start selected. Flagged changes are held: they are never selected for you, and are applied only when you select them." xml:space="preserve"><value>İşaretsiz değişiklikler seçili gelir. İşaretli değişiklikler bekletilir: senin yerine asla seçilmez, yalnızca sen seçersen uygulanır.</value></data>
+  <data name="Unflagged changes start selected. Flagged changes are held: they are never selected for you, and are applied only when you select them." xml:space="preserve"><value>Sorunsuz değişiklikler seçili gelir. Dikkat isteyenler (büyük fiyat sıçraması, eksik fiyat, listeden çıkan ürün...) kendiliğinden seçilmez; yalnız sen seçersen uygulanır.</value></data>
   <data name="Updated" xml:space="preserve"><value>Güncellendi</value></data>
   <data name="Upload" xml:space="preserve"><value>Yükle</value></data>
-  <data name="Upload a PDF to inspect it with this profile." xml:space="preserve"><value>Bu profille incelemek için bir PDF yükle.</value></data>
-  <data name="Upload a profile" xml:space="preserve"><value>Profil yükle</value></data>
+  <data name="Upload a PDF to inspect it with this profile." xml:space="preserve"><value>Bu şablonla denemek için bir PDF yükle.</value></data>
+  <data name="Upload a profile" xml:space="preserve"><value>Şablon yükle</value></data>
   <data name="Warning" xml:space="preserve"><value>Uyarı</value></data>
   <data name="Warnings" xml:space="preserve"><value>Uyarılar</value></data>
   <data name="When" xml:space="preserve"><value>Zaman</value></data>
-  <data name="Workspace '{0}' created." xml:space="preserve"><value>'{0}' çalışma alanı oluşturuldu.</value></data>
-  <data name="Workspace '{0}' deleted. The store itself was not changed." xml:space="preserve"><value>'{0}' çalışma alanı silindi. Mağazanın kendisi değişmedi.</value></data>
-  <data name="Workspaces" xml:space="preserve"><value>Çalışma alanları</value></data>
+  <data name="Workspace '{0}' created." xml:space="preserve"><value>'{0}' mağazası eklendi.</value></data>
+  <data name="Workspace '{0}' deleted. The store itself was not changed." xml:space="preserve"><value>'{0}' Studio'dan kaldırıldı. Mağazanın kendisi değişmedi.</value></data>
+  <data name="Workspaces" xml:space="preserve"><value>Mağazalar</value></data>
   <data name="Zero price" xml:space="preserve"><value>Sıfır fiyat</value></data>
   <data name="{0} error(s)" xml:space="preserve"><value>{0} hata</value></data>
   <data name="{0} items, {1} active" xml:space="preserve"><value>{0} ürün, {1} etkin</value></data>

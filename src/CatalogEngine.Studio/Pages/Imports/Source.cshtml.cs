@@ -84,4 +84,15 @@ public sealed class SourceModel(StudioStore store, IStringLocalizer<SharedResour
     }
 
     public static string Svg(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    /// <summary>Code, name and series first, then prices, then everything else, the way a person checks a row.</summary>
+    public static int FieldOrder(string field) => field switch
+    {
+        ItemField.Code => 0,
+        ItemField.Name => 1,
+        ItemField.Series => 2,
+        _ when ItemField.IsPrice(field, out _) => 3,
+        ItemField.Currency => 4,
+        _ => 5,
+    };
 }

@@ -4,6 +4,12 @@
     ViewData["Title"] = Model.Workspace.Name;
 }
 <h1>@Model.Workspace.Name</h1>
+<ol class="steps">
+    <li class="on">1. @T["Read"]</li>
+    <li>2. @T["Review"]</li>
+    <li>3. @T["Apply"]</li>
+</ol>
+<p class="lead">@T["Upload the supplier's new price list. The program reads it, compares it with the store's prices and shows what changes. Nothing changes in the store until you approve it."]</p>
 
 @if (Model.Error is not null)
 {
@@ -24,7 +30,7 @@
                 <select name="profileId" required>
                     @foreach (var profile in Model.Profiles)
                     {
-                        <option value="@profile.Id">@profile.Name (@profile.Kind)</option>
+                        <option value="@profile.Id">@profile.Name (@Display.ProfileKind(profile.Kind))</option>
                     }
                 </select>
             </label>
