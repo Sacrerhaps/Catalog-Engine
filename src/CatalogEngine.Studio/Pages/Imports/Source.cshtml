@@ -14,10 +14,15 @@
         <a href="@importPath">← @T["Back to the read summary"]</a>
     }
 </p>
-<h1>@T["Source"] <small>@(Model.Ref?.ToString() ?? Model.Import.FileName)</small></h1>
+<h1>@T["Where is this in the price list?"]</h1>
+<p class="lead">
+    @Model.Import.FileName@(Model.Ref is { Row: not null } ? " · " + Display.Source(Model.Ref, T) : string.Empty).
+    @T["The row in the yellow frame is the row the program read. If the figures below match it, the read is right."]
+</p>
 
 @if (Model.Change is { } change)
 {
+    <h2>@T["The change"]</h2>
     <dl class="facts">
         <dt>@T["Key"]</dt><dd>@change.Key</dd>
         @if (change.IsItemLevel)
@@ -38,18 +43,22 @@
 
 @if (Model.Inspected is { } page && Model.Line is { } line && Model.Stored is { } file)
 {
+    <h2>@T["Read from the row"]</h2>
     <div class="source-line">
-        <span class="label line-@line.Label">@line.Label</span>
-        <code>@line.Line.Text</code>
+        <span class="label line-@line.Label">@Display.LineLabel(line.Label, T)</span>
         @if (line.Fields.Count > 0)
         {
-            <div class="fields">
-                @foreach (var field in line.Fields.OrderBy(f => f.Key, StringComparer.Ordinal))
+            <dl class="facts">
+                @foreach (var field in line.Fields.OrderBy(f => SourceModel.FieldOrder(f.Key)).ThenBy(f => f.Key, StringComparer.Ordinal))
                 {
-                    <span><b>@field.Key</b> @field.Value</span>
+                    <dt>@Display.Field(field.Key, T)</dt><dd>@Display.Value(field.Key, field.Value)</dd>
                 }
-            </div>
+            </dl>
         }
+        <details>
+            <summary>@T["Raw text of the row"]</summary>
+            <code>@line.Line.Text</code>
+        </details>
     </div>
     <figure class="page-view" data-scroll-to-highlight>
         <div class="page-canvas">
@@ -59,7 +68,7 @@
                   width="@SourceModel.Svg(line.Right - line.Left + 8)" height="@SourceModel.Svg(line.Top - line.Bottom + 6)" rx="2" />
         </svg>
         </div>
-        <figcaption>@T["{1}, page {0}", page.Number, file.Name] · r.@line.Line.Number</figcaption>
+        <figcaption>@T["{1}, page {0}", page.Number, file.Name] · @T["row {0}", line.Line.Number]</figcaption>
     </figure>
 }
 else if (Model.Ref is { Row: { } row } && Model.Stored is { IsPdf: false })

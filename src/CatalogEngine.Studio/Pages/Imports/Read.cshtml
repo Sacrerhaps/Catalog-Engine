@@ -11,6 +11,7 @@
     <li class="@(Model.Import.Status == ImportStatus.Applied ? "done" : null)">3. @T["Apply"]</li>
 </ol>
 <h1>@Model.Import.FileName</h1>
+<p class="lead">@T["What the program read from the price list. If something could not be read, it is listed under Problems."]</p>
 
 @if (Model.Error is not null)
 {
@@ -71,11 +72,11 @@ else
                     <td>
                         @if (problem.Source is { Page: { } problemPage, Row: { } problemRow } && isPdf)
                         {
-                            <a href="@importPath/source?pg=@problemPage&row=@problemRow">@problem.Source</a>
+                            <a href="@importPath/source?pg=@problemPage&row=@problemRow">@Display.Source(problem.Source, T)</a>
                         }
                         else
                         {
-                            @problem.Source
+                            @Display.Source(problem.Source, T)
                         }
                     </td>
                 </tr>
@@ -99,11 +100,11 @@ else
                 <td>
                     @if (item.Source is { Page: { } itemPage, Row: { } itemRow } && isPdf)
                     {
-                        <a href="@importPath/source?pg=@itemPage&row=@itemRow">@item.Source</a>
+                        <a href="@importPath/source?pg=@itemPage&row=@itemRow">@Display.Source(item.Source, T)</a>
                     }
                     else
                     {
-                        @item.Source
+                        @Display.Source(item.Source, T)
                     }
                 </td>
             </tr>

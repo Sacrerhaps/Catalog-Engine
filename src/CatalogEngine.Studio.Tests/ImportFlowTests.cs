@@ -13,13 +13,16 @@ public sealed partial class ImportFlowTests : IDisposable
 
     private long DemoId => _factory.Store.FindDemoWorkspace()!.Id;
 
-    /// <summary>Reads the bundled PDF into a new import and returns the import's page.</summary>
+    /// <summary>
+    /// Reads the bundled PDF into a new import and returns the import's page. A clean read is compared at once, so
+    /// the upload lands on the review.
+    /// </summary>
     private static async Task<string> ImportSamplePdf(StudioClient client, long workspace)
     {
         var response = await client.Post($"/w/{workspace}", "Sample", [new("sample", "northwind-pricelist.pdf")]);
         var location = StudioClient.RedirectOf(response);
-        Assert.Matches(@"^/w/\d+/imports/\d+$", location);
-        return location;
+        Assert.Matches(@"^/w/\d+/imports/\d+/review$", location);
+        return location[..^"/review".Length];
     }
 
     private static async Task<string> Compare(StudioClient client, string importUrl)
@@ -185,8 +188,9 @@ public sealed partial class ImportFlowTests : IDisposable
         Assert.Equal(35990m, _factory.Targets.OpenJsonFile(workspace).GetSnapshot().Items.Single(i => i.Key == "NW 05").Prices["B"]);
 
         // The workbook repeats NW 50: its change is blocked, shown disabled, and refused if posted anyway.
-        var xlsx = StudioClient.RedirectOf(await client.Post($"/w/{workspace}", "Sample", [new("sample", "northwind-2026.xlsx")]));
-        var xlsxReview = await Compare(client, xlsx);
+        // A clean read is compared at once (duplicate codes block their own changes, not the review).
+        var xlsxReview = StudioClient.RedirectOf(await client.Post($"/w/{workspace}", "Sample", [new("sample", "northwind-2026.xlsx")]));
+        Assert.EndsWith("/review", xlsxReview, StringComparison.Ordinal);
         var blocked = Rows(await client.GetPage(xlsxReview)).Single(r => r.Text.StartsWith("nw 50", StringComparison.Ordinal));
         Assert.True(blocked.Disabled);
         var refused = await client.Post(xlsxReview, "Apply", [new("ids", blocked.Id)]);

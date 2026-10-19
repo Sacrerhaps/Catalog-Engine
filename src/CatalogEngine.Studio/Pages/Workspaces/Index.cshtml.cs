@@ -75,14 +75,33 @@ public sealed class IndexModel(StudioStore store, ImportService imports, IString
             return Fail(T["Choose a profile."]);
         }
 
+        ImportRecord import;
         try
         {
-            var import = imports.Read(Workspace, profile, fileName, content, Actor);
-            return Redirect(string.Create(CultureInfo.InvariantCulture, $"/w/{Workspace.Id}/imports/{import.Id}"));
+            import = imports.Read(Workspace, profile, fileName, content, Actor);
         }
         catch (CatalogEngineException ex)
         {
             return Fail(T["The file cannot be read: {0}", ex.Message]);
+        }
+
+        // One step for the person: a clean read goes straight on to the comparison. A read with errors stops on its
+        // summary, which says what could not be read.
+        var importUrl = string.Create(CultureInfo.InvariantCulture, $"/w/{Workspace.Id}/imports/{import.Id}");
+        if (import.BlockingErrorCount > 0)
+        {
+            return Redirect(importUrl);
+        }
+
+        try
+        {
+            imports.Compare(Workspace, import);
+            return Redirect(importUrl + "/review");
+        }
+        catch (CatalogEngineException ex)
+        {
+            FlashError(T["The price list was read but not compared with the store: {0}", ex.Message]);
+            return Redirect(importUrl);
         }
     }
 

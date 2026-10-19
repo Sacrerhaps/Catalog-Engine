@@ -153,11 +153,11 @@ else
                         <td>
                             @if (row.HasPreview)
                             {
-                                <a href="@importPath/source?change=@change.Id">@row.Source</a>
+                                <a href="@importPath/source?change=@change.Id">@Display.Source(row.Source, T)</a>
                             }
                             else if (row.Source is not null)
                             {
-                                <span class="muted">@row.Source</span>
+                                <span class="muted">@Display.Source(row.Source, T)</span>
                             }
                         </td>
                     </tr>

@@ -116,6 +116,46 @@ public static class Display
         };
     }
 
+    /// <summary>Where a value came from, as a person reads it: "page 1, row 9", "row 12", or the file's name.</summary>
+    public static string Source(SourceRef? source, IStringLocalizer t)
+    {
+        ArgumentNullException.ThrowIfNull(t);
+        return source switch
+        {
+            null => "–",
+            { Page: { } page, Row: { } row } => t["page {0}, row {1}", page, row],
+            { Row: { } row } => t["row {0}", row],
+            _ => source.File,
+        };
+    }
+
+    /// <summary>A profile's kind as a person names the file it reads ("tabular" as "Excel / CSV").</summary>
+    public static string ProfileKind(string kind) => kind switch
+    {
+        "pdf" => "PDF",
+        "tabular" => "Excel / CSV",
+        _ => kind,
+    };
+
+    /// <summary>What the reader made of a PDF line ("item" as "Product row").</summary>
+    public static string LineLabel(string? label, IStringLocalizer t)
+    {
+        ArgumentNullException.ThrowIfNull(t);
+        return label switch
+        {
+            "item" => t["Product row"],
+            "no-price" => t["Product row without a price"],
+            "section" => t["Series heading"],
+            "block" => t["Group heading"],
+            "skipped" => t["Skipped by a rule of the template"],
+            "rejected" => t["Could not be read"],
+            "ignored" => t["Ignored"],
+            "text" => t["Plain text"],
+            null => "–",
+            _ => label,
+        };
+    }
+
     public static string Severity(ProblemSeverity severity, IStringLocalizer t)
     {
         ArgumentNullException.ThrowIfNull(t);

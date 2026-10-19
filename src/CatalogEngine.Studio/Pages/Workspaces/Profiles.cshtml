@@ -34,7 +34,7 @@ else
             {
                 <tr>
                     <td><a href="?show=@profile.Id">@profile.Name</a></td>
-                    <td>@profile.Kind</td>
+                    <td>@Display.ProfileKind(profile.Kind)</td>
                     <td>@profile.Description</td>
                     <td>@Display.Time(profile.UpdatedUtc)</td>
                     <td class="actions">

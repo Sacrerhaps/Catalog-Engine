@@ -165,6 +165,8 @@ rect.line-text, rect.line-none { stroke: #c3c8d1; }
 .fields { display: flex; flex-wrap: wrap; gap: 0.2rem 0.75rem; margin-top: 0.2rem; font-size: 0.85rem; color: var(--muted); }
 .problem { color: var(--bad); font-size: 0.85rem; }
 .source-line { margin: 0.75rem 0; display: grid; gap: 0.3rem; }
+.source-line .label { justify-self: start; }
+.source-line details summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; }
 pre.code { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem; overflow: auto; max-height: 480px; }
 .back { margin: 0; }
 
