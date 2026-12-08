@@ -14,6 +14,8 @@ reviewable change set with stable ids, a journal, and a rollback that refuses to
 > [Studio](#studio) are done. [docs/DEMO.md](docs/DEMO.md) records a run of every CLI command on the bundled
 > samples; [CHANGELOG.md](CHANGELOG.md) lists what each version added and fixed.
 
+![Studio review screen: changes grouped, flagged changes held for a person to select](docs/images/studio-review.png)
+
 ## Why
 
 A supplier sends a new price list a few times a year, as a typeset PDF or a spreadsheet nobody designed for
