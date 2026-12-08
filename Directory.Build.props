@@ -17,7 +17,8 @@
     <!-- Only the libraries are published; everything else opts out. -->
     <IsPackable>false</IsPackable>
     <Version>0.2.0</Version>
-    <Authors>Catalog Engine contributors</Authors>
+    <Authors>Fatih Dağ</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Product>Catalog Engine</Product>
     <PackageTags>catalog;price-list;pdf;excel;csv;diff;etl</PackageTags>
 

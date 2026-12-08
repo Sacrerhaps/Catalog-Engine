@@ -23,15 +23,15 @@ the price came from or how to undo the import.
 
 The engine treats an import as a reviewable, reversible transaction:
 
-- **Every value has provenance**: file, page, row and the raw text it was parsed from.
-- **Nothing is merged or guessed silently**: a code that appears twice is an error, not "last row wins".
-- **The diff is the unit of review**: each difference has a stable id, review flags (price jump, zero price,
-  missing price, removal, currency change, key collision) and can be approved individually.
-- **A bad read stops the pipeline**: a snapshot keeps the problems its reader reported, and `diff` and `apply`
+- Every value keeps its provenance: file, page, row and the raw text it was parsed from.
+- Nothing is merged or guessed silently. A code that appears twice is an error, not "last row wins".
+- The diff is the unit of review. Each difference has a stable id and review flags (price jump, zero price,
+  missing price, removal, currency change, key collision), and can be approved on its own.
+- A bad read stops the pipeline. A snapshot keeps the problems its reader reported, and `diff` and `apply`
   refuse one with read errors unless told otherwise, because a rejected row is simply missing from it.
-- **Apply is optimistic and journaled**: a change only lands if the target still holds the value it was computed
-  against; the journal stores the full before/after state of every touched item.
-- **Rollback is exact**: it applies the inverse of a journal entry and refuses if those fields were edited since.
+- Apply is optimistic and journaled. A change only lands if the target still holds the value it was computed
+  against, and the journal stores the full before and after state of every touched item.
+- Rollback is exact. It applies the inverse of a journal entry and refuses if those fields were edited since.
 
 ## Architecture
 
@@ -91,19 +91,19 @@ dotnet run --project src/CatalogEngine.Studio    # http://127.0.0.1:5310
 On first start it creates a **Northwind demo** workspace (last year's catalog in a JSON file target, plus the three
 sample profiles), so the whole flow can be tried with no store and no files of one's own.
 
-- **Workspace**: one store. Either a store that serves the Catalog Target API (base URL and API key; the key is
+- Workspace: one store. Either a store that serves the Catalog Target API (base URL and API key; the key is
   encrypted with ASP.NET Core Data Protection and never shown again) or a JSON file target in the data folder, for
   trials. Once a workspace has a history with a store, its address cannot change, and a new address always needs
   the key again.
-- **Profiles**: upload or paste a supplier profile; the engine's loader validates it. Open one to edit its JSON.
+- Profiles: upload or paste a supplier profile; the engine's loader validates it. Open one to edit its JSON.
   For a PDF profile, *Inspect a PDF* draws a page with every reconstructed line boxed and labelled with what the
   profile makes of it (item, section, block, ignored, no-price, rejected, ...), which is how a profile is tuned.
-- **Import**: upload a price list and pick a profile. *Read* lists the items and the reader's problems; a read with
+- Import: upload a price list and pick a profile. *Read* lists the items and the reader's problems; a read with
   errors cannot be compared. *Compare with the store* fetches the store's current catalog and diffs it.
-- **Review**: changes grouped as changed, new, removed and flagged, filterable by text and flag. Unflagged changes
+- Review: changes grouped as changed, new, removed and flagged, filterable by text and flag. Unflagged changes
   start selected; flagged ones are held until a person selects them; blocked ones can never be applied. For a PDF,
   every row links to the page with that row highlighted.
-- **Apply** sends the selection; if the store changed since the comparison, nothing is applied and the conflicts are
+- Apply sends the selection; if the store changed since the comparison, nothing is applied and the conflicts are
   listed. **History** shows every apply and rollback; a rollback applies the exact inverse and refuses when those
   values were edited since.
 
@@ -517,12 +517,12 @@ The inspection and the reader share one code path, so what is shown is what `rea
 
 ### When the layout fights back
 
-- **Columns that a regex cannot split.** An empty price cell makes a lazy pattern shift the next number into the
+- Columns that a regex cannot split. An empty price cell makes a lazy pattern shift the next number into the
   wrong column. Add `columns` anchors: within a matched row, the words whose centre lies in an anchor's x range
   replace the group of the same name. A row can even take every field from anchors and use the pattern only to
   recognise rows (`"pattern": "^NW \\d{2}\\b"`). `columnGap` is the lighter alternative: wide gaps become `\t`, so the
   pattern can split on tabs.
-- **Two price tables side by side.** One visual line then holds a row of each table. Read as one row, the
+- Two price tables side by side. One visual line then holds a row of each table. Read as one row, the
   right-hand row would vanish into the left-hand description, so the reader refuses such a line: every code on it
   gets a `multiple-rows-in-line` error and nothing on it is read. A second row is recognised when:
   - `row.pattern` matches again after the first match, or, with `columns`, in words left or right of every anchor;
@@ -539,11 +539,11 @@ The inspection and the reader share one code path, so what is shown is what `rea
   as `1001 Desk 1600 mm`, or "sold with NW 02"), set `row.allowCodesInText`: a code-shaped word in a text field is
   then accepted unless the text before it is a complete row. Likewise keep price groups specific (`[\d.]+,\d{2}`
   rather than `[\d.,]+`): a name holding as many price-shaped numbers as a row has prices reads as a complete row.
-- **Captions and repeated codes.** Make the price cells required (`[\d.]+,\d{2}|-` rather than optional groups)
+- Captions and repeated codes. Make the price cells required (`[\d.]+,\d{2}|-` rather than optional groups)
   so a caption such as "NW 01 Aria" is not a row. Lines that start with a code but do not match `row.pattern` are
   reported as `possible-row` warnings; once checked, add them to `ignore` (the sample profile does this for its
   photo captions). A code that appears twice with prices is reported as `duplicate-key`, never merged.
-- **Cells printed without a gap.** When two price cells nearly touch, the PDF yields one word ("1.250,001.300,00").
+- Cells printed without a gap. When two price cells nearly touch, the PDF yields one word ("1.250,001.300,00").
   Any word made of two or more well-formed amounts of one kind is a `glued-prices` error, on a row or on a line the
   pattern did not match, so the row is never dropped as plain text or read with shifted columns. Amounts count with
   two decimals or as whole amounts with thousands groups (`1.2501.300`), and with a currency sign or `TL` before or
@@ -594,18 +594,18 @@ such as `dsc`), and a named group in `row.pattern` that is neither a field, mapp
 
 The reasoning is in [docs/DESIGN.md](docs/DESIGN.md). In short:
 
-- **Immutable records** for items, snapshots, changes and journal entries; a snapshot is evidence.
-- **Keys are normalized, codes are not**: `NW-01`, `nw 01`, `NW  01` and `ＮＷ-０１` share the key `NW 01`
+- Immutable records for items, snapshots, changes and journal entries; a snapshot is evidence.
+- Keys are normalized, codes are not: `NW-01`, `nw 01`, `NW  01` and `ＮＷ-０１` share the key `NW 01`
   (invisible characters such as zero-width spaces are dropped); the printed code is kept verbatim, and a pure
   formatting change shows up as a `code` change. `NW01` stays a different key, and the diff flags such a pair as
   `LikelyRename`.
-- **`decimal`, never `double`**, with strict thousands-group validation, because a mis-read column usually shows
+- `decimal`, never `double`, with strict thousands-group validation, because a mis-read column usually shows
   up as a malformed number.
-- **Deterministic diff ids** (hash of key, field, old and new value) so a selection survives a re-run and an
+- Deterministic diff ids (hash of key, field, old and new value) so a selection survives a re-run and an
   edited change file is rejected; review flags are re-derived at apply time rather than trusted from the file.
-- **Optimistic concurrency twice**: field-level expectations checked by the engine, compare-and-swap of whole
+- Optimistic concurrency twice: field-level expectations checked by the engine, compare-and-swap of whole
   item states inside the target.
-- **Rollback from recorded state**, not from the change file, so it is exact even after a forced apply. The journal
+- Rollback from recorded state, not from the change file, so it is exact even after a forced apply. The journal
   also records the catalog's source file list before and after each operation, so a rollback restores it, and
   rolling back a rollback puts the original entry back in effect (it can then be rolled back again).
 
@@ -642,4 +642,4 @@ NuGet caches a package by id and version. After re-packing the same version, cle
 
 ## License
 
-To be decided by the author. Until a license is added, all rights are reserved.
+MIT. See [LICENSE](LICENSE).

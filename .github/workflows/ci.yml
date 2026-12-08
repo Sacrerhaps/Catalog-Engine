@@ -1,0 +1,17 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet restore src/CatalogEngine.slnx
+      - run: dotnet build src/CatalogEngine.slnx -c Release --no-restore
+      - run: dotnet test src/CatalogEngine.slnx -c Release --no-build
